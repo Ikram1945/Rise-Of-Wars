@@ -30,6 +30,25 @@ class MainActivity : AppCompatActivity() {
             tampilCara()
         }
         tampilkan()
+        tampilkanJejakCrash()
+    }
+
+    /**
+     * Bila pembukaan sebelumnya berakhir crash, RowApp
+     * menyimpan jejaknya — tampilkan di sini supaya bisa
+     * difoto/dikirim, lalu hapus setelah dibaca.
+     */
+    private fun tampilkanJejakCrash() {
+        val trace = RowApp.ambilTrace(this) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("📋 Jejak crash terakhir")
+            .setMessage(trace)
+            .setCancelable(false)
+            .setPositiveButton("Sudah kufoto, hapus") { _, _ ->
+                RowApp.hapusTrace(this)
+            }
+            .setNegativeButton("Biarkan dulu") { _, _ -> }
+            .show()
     }
 
     override fun onResume() {
