@@ -6,6 +6,13 @@
     label-label pasukan/kerajaan (digerakkan kode), dan
     bilah bawah berisi info peristiwa + tombol MASUK /
     KELUAR KERAJAAN.
+
+    Tombolnya WAJIB Button polos, BUKAN MaterialButton:
+    BattleActivity memakai tema platform (syarat
+    aktivitas libGDX), dan MaterialButton menolak
+    mengembang di luar tema MaterialComponents —
+    itulah InflateException baris 106 yang membunuh
+    v2 pada build pertamanya (jejak crash 7 Des 2026).
 -->
 <FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
@@ -103,8 +110,9 @@
             android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
+            <Button
                 android:id="@+id/btnMasuk"
+                android:textAllCaps="false"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_marginEnd="5dp"
@@ -117,8 +125,9 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
-            <com.google.android.material.button.MaterialButton
+            <Button
                 android:id="@+id/btnKeluar"
+                android:textAllCaps="false"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_marginStart="5dp"

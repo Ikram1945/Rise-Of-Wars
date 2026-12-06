@@ -6,13 +6,13 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.app.AlertDialog
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
-import com.google.android.material.button.MaterialButton
 
 /**
  * LAYAR PERTARUNGAN v2 — aktivitas libGDX (AndroidApplication)
@@ -33,8 +33,8 @@ class BattleActivity : AndroidApplication() {
     private lateinit var tvWaktu: TextView
     private lateinit var tvInfo: TextView
     private lateinit var tvPeringatan: TextView
-    private lateinit var btnMasuk: MaterialButton
-    private lateinit var btnKeluar: MaterialButton
+    private lateinit var btnMasuk: Button
+    private lateinit var btnKeluar: Button
     private val labelViews = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
     private var sudahSelesai: Boolean = false
