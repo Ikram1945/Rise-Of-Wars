@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Latar MENU UTAMA ala Rise of Kingdoms: biru malam
+     pekat ke biru baja, aksen emas diatur di layout. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:endColor="#0A1633"
+        android:centerColor="#12234A"
+        android:startColor="#1B3A6B" />
+</shape>

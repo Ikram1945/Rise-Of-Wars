@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bilah HUD atas layar pertempuran: gelap tembus
+     pandang dengan garis emas di bawah. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#E60A1633" />
+    <stroke
+        android:width="1dp"
+        android:color="#8C6D1F" />
+</shape>

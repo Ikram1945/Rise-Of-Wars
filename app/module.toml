@@ -12,7 +12,7 @@ java = ["src/main/java"]
 res = ["src/main/res"]
 
 [android]
-namespace = "com.ikram.wars"
+namespace = "com.ikram.riseofwars"
 compileSdk = 36
 minSdk = 26
 targetSdk = 34
@@ -31,4 +31,4 @@ kotlinWorkerHeapMb = 0
 dexMergeForks = 0
 
 [dependencies]
-implementation = ["com.badlogicgames.gdx:gdx:1.14.2", "com.badlogicgames.gdx:gdx-backend-android:1.14.2"]
+implementation = ["androidx.appcompat:appcompat:1.7.0", "com.google.android.material:material:1.12.0"]
