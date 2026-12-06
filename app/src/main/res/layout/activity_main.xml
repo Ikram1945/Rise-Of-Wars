@@ -39,7 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:gravity="center"
-            android:text="Pertarungan pasukan bebas — 10 pasukan,\nsemua melawan semua, satu yang bertahan."
+            android:text="Perang 10 kerajaan — semua melawan semua.\nHancurkan kerajaan musuh, pertahankan milikmu."
             android:textColor="#B8C4DE"
             android:textSize="13sp" />
 
@@ -66,7 +66,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:gravity="center"
-                android:text="Pasukan ratusan ribu di peta yang luas — yang digambar hanya perwakilannya, persis seperti game strategi sungguhan."
+                android:text="Tiap kubu punya kerajaan sendiri di peta luas. Pasukan bisa masuk menjadi garnisun — makin ramai isinya, makin kuat kerajaannya menembak. Persis Rise of Kingdoms."
                 android:textColor="#8A94A6"
                 android:textSize="12sp" />
         </LinearLayout>

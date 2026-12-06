@@ -13,6 +13,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".BattleActivity" android:exported="false" />
+        <!-- Layar libGDX: tema platform polos (bukan
+             AppCompat) + configChanges standar libGDX
+             supaya rotasi tak memulai ulang pertempuran. -->
+        <activity
+            android:name=".BattleActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 </manifest>

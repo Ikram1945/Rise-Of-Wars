@@ -1,0 +1,635 @@
+package com.ikram.riseofwars
+
+import com.badlogic.gdx.ApplicationAdapter
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.InputAdapter
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.OrthographicCamera
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer
+import com.badlogic.gdx.math.Vector3
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * ROW GAME (RISE-WARS-V2) — penggambar libGDX untuk
+ * [SimDunia]. Semua logika permainan hidup di SimDunia
+ * (Kotlin murni); kelas ini hanya menggambarnya dengan
+ * ShapeRenderer (GPU) dan menerjemahkan sentuhan menjadi
+ * perintah kamera / perintah gerak.
+ *
+ * Sengaja TANPA teks di dalam GL: font butuh berkas biner
+ * yang tak bisa dikirim lewat jalur push teks. Semua teks
+ * (label pasukan/kerajaan, HUD, peristiwa) digambar oleh
+ * lapisan Android di BattleActivity dari data sim — hasil:
+ * medan perang GPU + tipografi Android yang modern.
+ *
+ * Kamera OrthographicCamera (y ke bawah, menyamai
+ * koordinat sim): seret tanah = geser, cubit = zoom,
+ * seret dari pasukanmu = perintah bergerak.
+ */
+class RowGame : ApplicationAdapter() {
+
+    val sim = SimDunia()
+
+    private lateinit var renderer: ShapeRenderer
+    private lateinit var kamera: OrthographicCamera
+    private lateinit var kameraLayar: OrthographicCamera
+    private var akumulator: Float = 0f
+    var siapRender: Boolean = false
+        private set
+
+    private val dekor = mutableListOf<FloatArray>()
+    private val hutan = mutableListOf<FloatArray>()
+    private val warnaKubu = mutableMapOf<SimDunia.Kubu, Color>()
+    private val warnaKubuGelap = mutableMapOf<SimDunia.Kubu, Color>()
+
+    // Sentuhan: 0 diam, 1 seret pasukan, 2 geser, 3 cubit.
+    private var modeSentuh: Int = 0
+    private var seretDuniaX: Float = 0f
+    private var seretDuniaY: Float = 0f
+    private var panTerakhirX: Float = 0f
+    private var panTerakhirY: Float = 0f
+    private var cubitJarakAwal: Float = 1f
+    private var cubitZoomAwal: Float = 1f
+
+    data class InfoLabel(
+        val xLayar: Float,
+        val yLayar: Float,
+        val tampil: Boolean
+    )
+
+    override fun create() {
+        renderer = ShapeRenderer()
+        kamera = OrthographicCamera()
+        kameraLayar = OrthographicCamera()
+        resize(Gdx.graphics.width, Gdx.graphics.height)
+        val pemain = sim.pemainKubu()
+        kamera.position.set(
+            pemain.pasukan?.x ?: (SimDunia.DUNIA / 2f),
+            pemain.pasukan?.y ?: (SimDunia.DUNIA / 2f),
+            0f
+        )
+        kamera.zoom = 0.85f
+        kamera.update()
+        val acak = Random(1917)
+        repeat(110) {
+            dekor.add(
+                floatArrayOf(
+                    acak.nextFloat() * SimDunia.DUNIA,
+                    acak.nextFloat() * SimDunia.DUNIA,
+                    26f + acak.nextFloat() * 90f,
+                    acak.nextFloat()
+                )
+            )
+        }
+        repeat(13) {
+            hutan.add(
+                floatArrayOf(
+                    acak.nextFloat() * SimDunia.DUNIA,
+                    acak.nextFloat() * SimDunia.DUNIA
+                )
+            )
+        }
+        for (kubu in sim.kubus) {
+            val c = Color.valueOf(kubu.warnaHex)
+            warnaKubu[kubu] = c
+            warnaKubuGelap[kubu] = Color(c.r * 0.55f, c.g * 0.55f, c.b * 0.55f, 1f)
+        }
+        Gdx.input.inputProcessor = ProsesorSentuh()
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        siapRender = true
+    }
+
+    override fun resize(width: Int, height: Int) {
+        if (width == 0 || height == 0) return
+        // setToOrtho mengembalikan posisi kamera ke tengah
+        // viewport — simpan & kembalikan posisi + zoom kita,
+        // karena backend memanggil resize tepat setelah
+        // create() dan kamera tak boleh melompat.
+        val px = kamera.position.x
+        val py = kamera.position.y
+        val pz = kamera.zoom
+        kamera.setToOrtho(true, width.toFloat(), height.toFloat())
+        kamera.position.set(px, py, 0f)
+        kamera.zoom = pz
+        kamera.update()
+        kameraLayar.setToOrtho(true, width.toFloat(), height.toFloat())
+    }
+
+    override fun render() {
+        akumulator += min(Gdx.graphics.deltaTime, 0.25f)
+        val perTick = 1f / 30f
+        var n = 0
+        while (akumulator >= perTick && n < 5) {
+            sim.langkah()
+            akumulator -= perTick
+            n++
+        }
+        if (n == 5) akumulator = 0f
+
+        Gdx.gl.glClearColor(0.03f, 0.07f, 0.16f, 1f)
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+        kamera.update()
+        renderer.projectionMatrix = kamera.combined
+        gambarDuniaIsi()
+        renderer.projectionMatrix = kamera.combined
+        gambarDuniaGaris()
+        gambarMinimap()
+    }
+
+    override fun dispose() {
+        renderer.dispose()
+    }
+
+    // ===== Label untuk lapisan Android =====
+
+    /**
+     * Posisi layar (piksel Android, asal kiri-atas) untuk
+     * 20 label: per kubu [label pasukan, label kerajaan].
+     */
+    fun posisiLabel(): List<InfoLabel> {
+        if (!siapRender) return emptyList()
+        val hasil = mutableListOf<InfoLabel>()
+        val v = Vector3()
+        for (kubu in sim.kubus) {
+            val p = kubu.pasukan
+            if (p != null && !p.musnah) {
+                hasil.add(proyeksi(p.x, p.y - 118f, v))
+            } else {
+                hasil.add(InfoLabel(0f, 0f, false))
+            }
+            val k = kubu.kerajaan
+            hasil.add(proyeksi(k.x, k.y - 168f, v))
+        }
+        return hasil
+    }
+
+    private fun proyeksi(
+        duniaX: Float,
+        duniaY: Float,
+        v: Vector3
+    ): InfoLabel {
+        v.set(duniaX, duniaY, 0f)
+        kamera.project(v)
+        val lebar = Gdx.graphics.width.toFloat()
+        val tinggi = Gdx.graphics.height.toFloat()
+        val tampil = v.x > -140f && v.x < lebar + 140f &&
+            v.y > -60f && v.y < tinggi + 60f
+        // GL asal kiri-bawah → Android asal kiri-atas.
+        return InfoLabel(v.x, tinggi - v.y, tampil)
+    }
+
+    // ===== Gambar dunia: isi (Filled) =====
+
+    private fun gambarDuniaIsi() {
+        val terlihatKiri = kamera.position.x -
+            kamera.viewportWidth * kamera.zoom / 2f - 200f
+        val terlihatKanan = kamera.position.x +
+            kamera.viewportWidth * kamera.zoom / 2f + 200f
+        val terlihatAtas = kamera.position.y -
+            kamera.viewportHeight * kamera.zoom / 2f - 200f
+        val terlihatBawah = kamera.position.y +
+            kamera.viewportHeight * kamera.zoom / 2f + 200f
+        fun terlihat(x: Float, y: Float): Boolean =
+            x > terlihatKiri && x < terlihatKanan &&
+                y > terlihatAtas && y < terlihatBawah
+
+        renderer.begin(ShapeRenderer.ShapeType.Filled)
+        // Tanah.
+        renderer.color = Color.valueOf("#1E3D2F")
+        renderer.rect(0f, 0f, SimDunia.DUNIA, SimDunia.DUNIA)
+        for (d in dekor) {
+            if (!terlihat(d[0], d[1])) continue
+            renderer.color = if (d[3] < 0.5f) {
+                Color.valueOf("#26503A")
+            } else {
+                Color.valueOf("#2C4A2E")
+            }
+            renderer.circle(d[0], d[1], d[2], 14)
+        }
+        for (h in hutan) {
+            if (!terlihat(h[0], h[1])) continue
+            renderer.color = Color.valueOf("#123524")
+            val acak = Random((h[0] * 31 + h[1]).toLong())
+            repeat(5) {
+                renderer.circle(
+                    h[0] + (acak.nextFloat() - 0.5f) * 130f,
+                    h[1] + (acak.nextFloat() - 0.5f) * 130f,
+                    22f + acak.nextFloat() * 20f, 12
+                )
+            }
+        }
+        // Kerajaan-kerajaan.
+        for (kubu in sim.kubus) {
+            if (!terlihat(kubu.kerajaan.x, kubu.kerajaan.y)) continue
+            gambarKerajaan(kubu)
+        }
+        // Pasukan gugur (mayat) lalu pasukan hidup, urut y.
+        val semuaPasukan = mutableListOf<SimDunia.PasukanLapangan>()
+        for (kubu in sim.kubus) {
+            kubu.pasukan?.let { semuaPasukan.add(it) }
+        }
+        semuaPasukan.addAll(sim.pasukanGugur)
+        semuaPasukan.sortBy { it.y }
+        for (p in semuaPasukan) {
+            if (!terlihat(p.x, p.y)) continue
+            gambarPasukan(p)
+        }
+        // Proyektil: titik cahaya di posisi interpolasi.
+        for (pr in sim.proyektils) {
+            val t = pr.umur / 10f
+            val x = pr.x1 + (pr.x2 - pr.x1) * t
+            val y = pr.y1 + (pr.y2 - pr.y1) * t -
+                sin(t * Math.PI.toFloat()) * 46f
+            renderer.color = if (pr.dariKerajaan) {
+                Color.valueOf("#FFC93D")
+            } else {
+                Color.valueOf("#FF8A65")
+            }
+            renderer.circle(x, y, 4.5f, 8)
+        }
+        // Debu.
+        for (pt in sim.partikels) {
+            renderer.color = Color(0.74f, 0.67f, 0.64f, min(0.8f, pt.sisa / 18f))
+            renderer.circle(pt.x, pt.y, pt.ukuran, 8)
+        }
+        renderer.end()
+    }
+
+    private fun gambarKerajaan(kubu: SimDunia.Kubu) {
+        val k = kubu.kerajaan
+        val x = k.x
+        val y = k.y
+        val warna = warnaKubu[kubu]!!
+        if (k.hancur) {
+            // Reruntuhan abu-abu.
+            renderer.color = Color.valueOf("#4A4A4A")
+            renderer.circle(x, y, 96f, 20)
+            renderer.color = Color.valueOf("#5D5D5D")
+            renderer.circle(x - 34f, y + 10f, 30f, 10)
+            renderer.circle(x + 38f, y - 8f, 24f, 10)
+            renderer.circle(x + 2f, y + 30f, 20f, 10)
+            return
+        }
+        // Pelataran + tembok (cincin dari dua persegi).
+        renderer.color = Color.valueOf("#37474F")
+        renderer.circle(x, y, 104f, 24)
+        renderer.color = Color.valueOf("#8D9DB6")
+        renderer.rect(x - 80f, y - 60f, 160f, 120f)
+        renderer.color = Color.valueOf("#2E4A38")
+        renderer.rect(x - 60f, y - 42f, 120f, 84f)
+        // Menara sudut.
+        renderer.color = Color.valueOf("#B0BEC5")
+        for ((mx, my) in listOf(
+            -80f to -60f, 80f to -60f, -80f to 60f, 80f to 60f
+        )) {
+            renderer.circle(x + mx, y + my, 18f, 12)
+        }
+        renderer.color = Color.valueOf("#546E7A")
+        for ((mx, my) in listOf(
+            -80f to -60f, 80f to -60f, -80f to 60f, 80f to 60f
+        )) {
+            renderer.circle(x + mx, y + my, 8f, 10)
+        }
+        // Benteng tengah + atap warna kubu.
+        renderer.color = Color.valueOf("#90A4AE")
+        renderer.rect(x - 27f, y - 27f, 54f, 54f)
+        renderer.color = warna
+        renderer.triangle(
+            x - 36f, y - 24f, x + 36f, y - 24f, x, y - 58f
+        )
+        // Bendera warna kubu.
+        renderer.triangle(
+            x, y - 84f, x, y - 64f, x + 26f, y - 74f
+        )
+        // Bilah HP bangunan.
+        val fraksi = k.hp.toFloat() /
+            SimDunia.HP_KERAJAAN.toFloat()
+        renderer.color = Color(0f, 0f, 0f, 0.55f)
+        renderer.rect(x - 65f, y - 128f, 130f, 11f)
+        renderer.color = if (fraksi > 0.35f) {
+            Color.valueOf("#16C784")
+        } else {
+            Color.valueOf("#EA3943")
+        }
+        renderer.rect(
+            x - 65f, y - 128f,
+            130f * fraksi.coerceIn(0f, 1f), 11f
+        )
+        // Bilah garnisun (emas, relatif 400rb).
+        val fraksiG = (k.garnisun.toFloat() / 400_000f)
+            .coerceIn(0f, 1f)
+        renderer.color = Color(0f, 0f, 0f, 0.55f)
+        renderer.rect(x - 65f, y - 113f, 130f, 7f)
+        renderer.color = Color.valueOf("#E8C33D")
+        renderer.rect(x - 65f, y - 113f, 130f * fraksiG, 7f)
+    }
+
+    private fun gambarPasukan(p: SimDunia.PasukanLapangan) {
+        val warna = warnaKubu[p.kubu]!!
+        val gelap = warnaKubuGelap[p.kubu]!!
+        val cosA = cos(p.arah)
+        val sinA = sin(p.arah)
+        val detail = when {
+            kamera.zoom < 0.95f -> 2
+            kamera.zoom < 1.5f -> 1
+            else -> 0
+        }
+        val urut = p.prajurit.sortedBy { it.keadaan != SimDunia.JATUH }
+        for (pr in urut) {
+            if (pr.keadaan == SimDunia.HILANG) continue
+            var wx = p.x + (-sinA) * pr.ox + cosA * pr.oy
+            var wy = p.y + cosA * pr.ox + sinA * pr.oy
+            if (pr.keadaan == SimDunia.HIDUP && p.bertarung &&
+                pr.slot < 6
+            ) {
+                val tusuk = max(
+                    0f, sin(sim.tick * 0.55f + pr.fase)
+                ) * 5f
+                wx += cosA * tusuk
+                wy += sinA * tusuk
+            }
+            val u = 8f
+            if (pr.keadaan == SimDunia.JATUH) {
+                // Mayat: bergeser roboh + memudar.
+                val geser = pr.jatuhProg * 9f
+                renderer.color = Color(
+                    gelap.r, gelap.g, gelap.b,
+                    if (pr.jatuhProg >= 1f) {
+                        max(0f, pr.matiSisa / 80f)
+                    } else 1f
+                )
+                renderer.circle(
+                    wx + cosA * geser, wy + sinA * geser,
+                    u * (1f - 0.25f * pr.jatuhProg), 9
+                )
+                continue
+            }
+            renderer.color = warna
+            renderer.circle(wx, wy, u, 10)
+            if (detail >= 1) {
+                renderer.color = Color.valueOf("#FFCC80")
+                renderer.circle(
+                    wx + cosA * u * 1.02f, wy + sinA * u * 1.02f,
+                    u * 0.55f, 8
+                )
+            }
+            if (pr.kilat > 0) {
+                renderer.color = Color(1f, 1f, 1f, 0.55f)
+                renderer.circle(wx, wy, u * 1.25f, 10)
+            }
+        }
+    }
+
+    // ===== Gambar dunia: garis (Line) =====
+
+    private fun gambarDuniaGaris() {
+        renderer.begin(ShapeRenderer.ShapeType.Line)
+        // Batas peta emas.
+        renderer.color = Color.valueOf("#E8C33D")
+        renderer.rect(0f, 0f, SimDunia.DUNIA, SimDunia.DUNIA)
+        // Lingkaran jangkauan kerajaan yang diserang / milikmu.
+        for (kubu in sim.kubus) {
+            val k = kubu.kerajaan
+            if (k.hancur) continue
+            if (k.diserang) {
+                renderer.color = Color(0.92f, 0.22f, 0.26f, 0.8f)
+                renderer.circle(
+                    k.x, k.y, SimDunia.JANGKAUAN_KERAJAAN, 48
+                )
+            } else if (kubu.pemain) {
+                renderer.color = Color(1f, 1f, 1f, 0.18f)
+                renderer.circle(
+                    k.x, k.y, SimDunia.JANGKAUAN_KERAJAAN, 48
+                )
+            }
+        }
+        // Cincin pasukan pemain + garis perintah seret.
+        val pemain = sim.pemainKubu()
+        val pp = pemain.pasukan
+        if (pp != null && !pp.musnah) {
+            renderer.color = Color(1f, 1f, 1f, 0.65f)
+            renderer.circle(pp.x, pp.y, 94f, 36)
+            if (modeSentuh == 1) {
+                renderer.color = Color.valueOf("#FFC93D")
+                renderer.line(pp.x, pp.y, seretDuniaX, seretDuniaY)
+                renderer.circle(seretDuniaX, seretDuniaY, 12f, 16)
+            }
+        }
+        // Tombak baris depan (detail dekat saja).
+        if (kamera.zoom < 0.95f) {
+            renderer.color = Color.valueOf("#D7CCC8")
+            val semua = mutableListOf<SimDunia.PasukanLapangan>()
+            for (kubu in sim.kubus) {
+                kubu.pasukan?.let { semua.add(it) }
+            }
+            for (p in semua) {
+                val cosA = cos(p.arah)
+                val sinA = sin(p.arah)
+                for (pr in p.prajurit) {
+                    if (pr.keadaan != SimDunia.HIDUP) continue
+                    val wx = p.x + (-sinA) * pr.ox + cosA * pr.oy
+                    val wy = p.y + cosA * pr.ox + sinA * pr.oy
+                    renderer.line(
+                        wx + cosA * 6f - sinA * 5f,
+                        wy + sinA * 6f + cosA * 5f,
+                        wx + cosA * 21f - sinA * 5f,
+                        wy + sinA * 21f + cosA * 5f
+                    )
+                }
+            }
+        }
+        // Jejak proyektil.
+        for (pr in sim.proyektils) {
+            val t = pr.umur / 10f
+            val x = pr.x1 + (pr.x2 - pr.x1) * t
+            val y = pr.y1 + (pr.y2 - pr.y1) * t -
+                sin(t * Math.PI.toFloat()) * 46f
+            renderer.color = if (pr.dariKerajaan) {
+                Color.valueOf("#FFC93D")
+            } else {
+                Color.valueOf("#FF8A65")
+            }
+            renderer.line(x, y, x - (pr.x2 - pr.x1) * 0.03f, y + 5f)
+        }
+        renderer.end()
+    }
+
+    // ===== Minimap (ruang layar) =====
+
+    private fun gambarMinimap() {
+        val lebar = Gdx.graphics.width.toFloat()
+        val tinggi = Gdx.graphics.height.toFloat()
+        val ukuran = min(lebar * 0.36f, 300f)
+        val kiri = lebar - ukuran - 12f
+        // Tepi kanan-tengah: bebas dari HUD atas & bilah bawah.
+        val atas = (tinggi - ukuran) / 2f
+        val skala = ukuran / SimDunia.DUNIA
+        renderer.projectionMatrix = kameraLayar.combined
+        renderer.begin(ShapeRenderer.ShapeType.Filled)
+        renderer.color = Color(0.04f, 0.09f, 0.2f, 0.82f)
+        renderer.rect(kiri, atas, ukuran, ukuran)
+        for (kubu in sim.kubus) {
+            val k = kubu.kerajaan
+            renderer.color = if (k.hancur) {
+                Color.valueOf("#616161")
+            } else {
+                warnaKubu[kubu]
+            }
+            renderer.rect(
+                kiri + k.x * skala - 4f, atas + k.y * skala - 4f,
+                8f, 8f
+            )
+            val p = kubu.pasukan ?: continue
+            if (p.musnah) continue
+            renderer.circle(
+                kiri + p.x * skala, atas + p.y * skala,
+                if (kubu.pemain) 6f else 4.5f, 10
+            )
+        }
+        renderer.end()
+        renderer.begin(ShapeRenderer.ShapeType.Line)
+        renderer.color = Color.valueOf("#8C6D1F")
+        renderer.rect(kiri, atas, ukuran, ukuran)
+        val setengahW = kamera.viewportWidth * kamera.zoom / 2f
+        val setengahH = kamera.viewportHeight * kamera.zoom / 2f
+        renderer.color = Color(1f, 1f, 1f, 0.6f)
+        renderer.rect(
+            kiri + max(0f, kamera.position.x - setengahW) * skala,
+            atas + max(0f, kamera.position.y - setengahH) * skala,
+            min(SimDunia.DUNIA, setengahW * 2f) * skala,
+            min(SimDunia.DUNIA, setengahH * 2f) * skala
+        )
+        renderer.end()
+    }
+
+    // ===== Sentuhan =====
+
+    private inner class ProsesorSentuh : InputAdapter() {
+
+        override fun touchDown(
+            screenX: Int,
+            screenY: Int,
+            pointer: Int,
+            button: Int
+        ): Boolean {
+            if (pointer == 0) {
+                val dunia = keDunia(screenX.toFloat(), screenY.toFloat())
+                val pp = sim.pemainKubu().pasukan
+                if (pp != null && !pp.musnah &&
+                    hypot(dunia.x - pp.x, dunia.y - pp.y) < 150f
+                ) {
+                    modeSentuh = 1
+                    seretDuniaX = dunia.x
+                    seretDuniaY = dunia.y
+                } else {
+                    modeSentuh = 2
+                    panTerakhirX = screenX.toFloat()
+                    panTerakhirY = screenY.toFloat()
+                }
+            } else if (pointer == 1) {
+                modeSentuh = 3
+                cubitJarakAwal = jarakJari()
+                cubitZoomAwal = kamera.zoom
+            }
+            return true
+        }
+
+        override fun touchDragged(
+            screenX: Int,
+            screenY: Int,
+            pointer: Int
+        ): Boolean {
+            when (modeSentuh) {
+                1 -> {
+                    if (pointer == 0) {
+                        val dunia = keDunia(
+                            screenX.toFloat(), screenY.toFloat()
+                        )
+                        seretDuniaX =
+                            dunia.x.coerceIn(90f, SimDunia.DUNIA - 90f)
+                        seretDuniaY =
+                            dunia.y.coerceIn(90f, SimDunia.DUNIA - 90f)
+                    }
+                }
+                2 -> {
+                    if (pointer == 0) {
+                        kamera.position.x -=
+                            (screenX - panTerakhirX) * kamera.zoom
+                        kamera.position.y -=
+                            (screenY - panTerakhirY) * kamera.zoom
+                        panTerakhirX = screenX.toFloat()
+                        panTerakhirY = screenY.toFloat()
+                        batasiKamera()
+                    }
+                }
+                3 -> {
+                    val jarakBaru = jarakJari()
+                    if (cubitJarakAwal > 1f && jarakBaru > 1f) {
+                        kamera.zoom = (cubitZoomAwal *
+                            cubitJarakAwal / jarakBaru)
+                            .coerceIn(0.32f, 2.4f)
+                        batasiKamera()
+                    }
+                }
+            }
+            return true
+        }
+
+        override fun touchUp(
+            screenX: Int,
+            screenY: Int,
+            pointer: Int,
+            button: Int
+        ): Boolean {
+            if (modeSentuh == 1 && pointer == 0) {
+                sim.perintahGerakPemain(seretDuniaX, seretDuniaY)
+                modeSentuh = 0
+            } else if (modeSentuh == 3 && pointer <= 1) {
+                val sisa = if (pointer == 0) 1 else 0
+                if (Gdx.input.isTouched(sisa)) {
+                    modeSentuh = 2
+                    panTerakhirX = Gdx.input.getX(sisa).toFloat()
+                    panTerakhirY = Gdx.input.getY(sisa).toFloat()
+                } else {
+                    modeSentuh = 0
+                }
+            } else if (pointer == 0) {
+                modeSentuh = 0
+            }
+            return true
+        }
+    }
+
+    private fun keDunia(layarX: Float, layarY: Float): Vector3 {
+        val v = Vector3(layarX, layarY, 0f)
+        kamera.unproject(v)
+        return v
+    }
+
+    private fun jarakJari(): Float = hypot(
+        (Gdx.input.getX(0) - Gdx.input.getX(1)).toFloat(),
+        (Gdx.input.getY(0) - Gdx.input.getY(1)).toFloat()
+    )
+
+    private fun batasiKamera() {
+        val setengahW = kamera.viewportWidth * kamera.zoom / 2f
+        val setengahH = kamera.viewportHeight * kamera.zoom / 2f
+        kamera.position.x =
+            if (setengahW >= SimDunia.DUNIA / 2f) SimDunia.DUNIA / 2f
+            else kamera.position.x.coerceIn(
+                setengahW - 250f, SimDunia.DUNIA - setengahW + 250f
+            )
+        kamera.position.y =
+            if (setengahH >= SimDunia.DUNIA / 2f) SimDunia.DUNIA / 2f
+            else kamera.position.y.coerceIn(
+                setengahH - 250f, SimDunia.DUNIA - setengahH + 250f
+            )
+    }
+}

@@ -22,7 +22,7 @@ object MesinPerang {
     const val MAKS_PRAJURIT_TAMPIL = 28
 
     /** Laju dasar korban: fraksi kolam penyerang per tik damage. */
-    const val LAJU_KORBAN = 0.0042
+    const val LAJU_KORBAN = 0.0058
 
     /**
      * Korban yang ditimbulkan SATU penyerang ke SATU lawan
@@ -68,6 +68,44 @@ object MesinPerang {
         if (kolam <= 0L || kolamAwal <= 0L) return false
         return kolam <= kolamAwal * 0.10 &&
             kolam < lawanTerkuat * 0.40
+    }
+
+    // ===== Kerajaan (v2): pengepungan & pertahanan =====
+
+    /** Laju kerusakan HP bangunan kerajaan per tik damage. */
+    const val LAJU_HP_KERAJAAN = 0.0034
+
+    /**
+     * Kekuatan tembak bawaan kerajaan (menara + senjata)
+     * dinyatakan sebagai kolam pasukan yang setara — jadi
+     * kerajaan KOSONG pun masih bisa menembak, hanya lemah.
+     */
+    const val SENJATA_KERAJAAN_SETARA = 15_000L
+
+    /**
+     * Kolam pertahanan efektif kerajaan: pasukan garnisun
+     * di dalamnya + senjata bawaan. Inilah mengapa kerajaan
+     * yang ramai pasukan jauh lebih kuat — persis RoK.
+     */
+    fun poolPertahanan(garnisun: Long): Long =
+        garnisun + SENJATA_KERAJAAN_SETARA
+
+    /**
+     * Kerusakan HP bangunan dari satu penyerang per tik
+     * damage. Kerajaan TANPA garnisun menerima 3× lipat —
+     * bangunan tak berpenjaga runtuh jauh lebih cepat.
+     */
+    fun damageHpKerajaan(
+        kolamPenyerang: Long,
+        multAkhir: Float,
+        garnisunKosong: Boolean,
+        acak: Double
+    ): Long {
+        if (kolamPenyerang <= 0L) return 0L
+        val kali = if (garnisunKosong) 3.0 else 1.0
+        val mentah = kolamPenyerang * LAJU_HP_KERAJAAN *
+            multAkhir * acak * kali
+        return mentah.toLong().coerceAtLeast(0L)
     }
 
     private val format =

@@ -31,4 +31,8 @@ kotlinWorkerHeapMb = 0
 dexMergeForks = 0
 
 [dependencies]
-implementation = ["androidx.appcompat:appcompat:1.7.0", "com.google.android.material:material:1.12.0","com.badlogicgames.gdx:gdx:1.14.2","com.badlogicgames.gdx:gdx-backend-android:1.14.2"]
+# gdx + backend Android ditambahkan pengguna (1.14.2).
+# Dua baris gdx-platform WAJIB ada: di situlah libgdx.so
+# (kode native libGDX) tinggal — tanpa mereka game crash
+# saat dibuka (UnsatisfiedLinkError).
+implementation = ["androidx.appcompat:appcompat:1.7.0", "com.google.android.material:material:1.12.0", "com.badlogicgames.gdx:gdx:1.14.2", "com.badlogicgames.gdx:gdx-backend-android:1.14.2", "com.badlogicgames.gdx:gdx-platform:1.14.2:natives-armeabi-v7a", "com.badlogicgames.gdx:gdx-platform:1.14.2:natives-arm64-v8a"]

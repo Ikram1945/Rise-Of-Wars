@@ -68,23 +68,29 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("📖 Cara Bermain")
             .setMessage(
-                "Kau memimpin 🔵 PASUKANMU (160.000) di peta luas " +
-                    "berisi 10 pasukan. SEMUA saling serang — tak " +
-                    "ada teman.\n\n" +
-                    "🖐️ SERET dari pasukanmu untuk memerintahkannya " +
-                    "bergerak. Seret tanah kosong untuk menggeser " +
-                    "peta, cubit untuk zoom.\n\n" +
-                    "⚔️ Pasukan yang bertemu langsung bertempur: " +
-                    "angka mereka saling menggerus sampai satu " +
-                    "musnah atau kabur. Berbaris menyerbu membangun " +
-                    "🔥 momentum — tabrakan bermomentum memberi " +
-                    "bonus kerusakan.\n\n" +
-                    "☠️ Hati-hati DIKEROYOK: diserang dua pihak " +
-                    "sekaligus melelehkan pasukanmu dua kali " +
-                    "lebih cepat. Biarkan musuh saling menghabiskan, " +
-                    "lalu sapu yang tersisa.\n\n" +
-                    "🏆 Menang = jadilah pasukan terakhir yang " +
-                    "berdiri di peta."
+                "Setiap pihak punya 🏰 KERAJAAN sendiri di peta " +
+                    "luas berisi 10 kubu. SEMUA saling serang — " +
+                    "tak ada teman.\n\n" +
+                    "🖐️ SERET dari pasukanmu untuk bergerak. Seret " +
+                    "tanah kosong untuk menggeser peta, cubit " +
+                    "untuk zoom. Seret ke kerajaan musuh untuk " +
+                    "MENGEPUNGnya.\n\n" +
+                    "🏰 Pasukanmu bisa MASUK kerajaan (tombol di " +
+                    "bawah, saat dekat kerajaanmu) menjadi " +
+                    "garnisun, dan KELUAR lagi kapan pun. " +
+                    "Kerajaan menembaki musuh dalam jangkauannya — " +
+                    "kekuatannya = garnisun di dalamnya + senjata " +
+                    "bawaannya. Makin ramai isinya, makin " +
+                    "menakutkan kerajaannya.\n\n" +
+                    "⚔️ Penyerang menggerus garnisun dan mencicil " +
+                    "HP bangunan; kerajaan kosong runtuh 3× lebih " +
+                    "cepat. Kerajaan juga merekrut pasukan " +
+                    "perlahan.\n\n" +
+                    "☠️ Pasukan lapangan musnah BUKAN kekalahan — " +
+                    "keluarkan garnisunmu lagi. Tapi kerajaan " +
+                    "HANCUR = tersingkir.\n\n" +
+                    "🏆 Menang = hancurkan semua kerajaan musuh. " +
+                    "Kalah = kerajaanmu yang hancur."
             )
             .setPositiveButton("Siap Perang!", null)
             .show()
