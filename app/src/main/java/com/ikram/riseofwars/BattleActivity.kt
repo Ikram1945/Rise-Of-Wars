@@ -61,13 +61,22 @@ class BattleActivity : AndroidApplication() {
         btnKeluar = findViewById(R.id.btnKeluar)
 
         game = RowGame()
+        game.onKesalahan = { t ->
+            runOnUiThread { tampilkanError(t) }
+        }
         val config = AndroidApplicationConfiguration().apply {
             useAccelerometer = false
             useCompass = false
             useGyroscope = false
         }
-        val viewGl = initializeForView(game, config)
-        findViewById<FrameLayout>(R.id.wadahGl).addView(viewGl)
+        try {
+            val viewGl = initializeForView(game, config)
+            findViewById<FrameLayout>(R.id.wadahGl).addView(viewGl)
+        } catch (t: Throwable) {
+            // libGDX gagal mulai (mis. libgdx.so tak ada di
+            // APK) — tampilkan errornya, JANGAN force close.
+            tampilkanError(t)
+        }
 
         buatLabel()
         game.sim.onSelesai = { menang, peringkat ->
@@ -195,6 +204,30 @@ class BattleActivity : AndroidApplication() {
                 }
             }
         }
+    }
+
+    /**
+     * Diagnostik FC: error ditampilkan sebagai dialog
+     * berisi nama kelas + pesan + beberapa baris jejak,
+     * supaya bisa difoto/dikirim — bukan hilang sebagai
+     * force close tanpa keterangan.
+     */
+    private var errorDitampilkan: Boolean = false
+
+    private fun tampilkanError(t: Throwable) {
+        if (errorDitampilkan || isFinishing) return
+        errorDitampilkan = true
+        handler.removeCallbacks(penyegar)
+        val jejak = t.stackTraceToString()
+            .lines().take(7).joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle("❌ Mesin permainan gagal mulai")
+            .setMessage(
+                "${t.javaClass.name}\n${t.message ?: ""}\n\n$jejak"
+            )
+            .setCancelable(false)
+            .setPositiveButton("🏠 Menu Utama") { _, _ -> finish() }
+            .show()
     }
 
     private fun selesai(menang: Boolean, peringkat: Int) {

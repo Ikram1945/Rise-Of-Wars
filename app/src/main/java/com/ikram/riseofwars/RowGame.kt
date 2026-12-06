@@ -36,6 +36,28 @@ class RowGame : ApplicationAdapter() {
 
     val sim = SimDunia()
 
+    /**
+     * Penangkap error diagnostik: kegagalan apa pun di
+     * benang GL (termasuk UnsatisfiedLinkError dari
+     * libgdx.so yang tak terbungkus) ditangkap di sini
+     * dan DILAPORKAN ke layar lewat [onKesalahan] —
+     * bukan force close diam-diam.
+     */
+    @Volatile
+    var kesalahan: Throwable? = null
+    var onKesalahan: ((Throwable) -> Unit)? = null
+
+    private fun tangkap(t: Throwable) {
+        if (kesalahan == null) {
+            kesalahan = t
+            try {
+                onKesalahan?.invoke(t)
+            } catch (_: Throwable) {
+                // Pelapor tak boleh ikut menjatuhkan aplikasi.
+            }
+        }
+    }
+
     private lateinit var renderer: ShapeRenderer
     private lateinit var kamera: OrthographicCamera
     private lateinit var kameraLayar: OrthographicCamera
@@ -64,6 +86,14 @@ class RowGame : ApplicationAdapter() {
     )
 
     override fun create() {
+        try {
+            buatSemua()
+        } catch (t: Throwable) {
+            tangkap(t)
+        }
+    }
+
+    private fun buatSemua() {
         renderer = ShapeRenderer()
         kamera = OrthographicCamera()
         kameraLayar = OrthographicCamera()
@@ -123,6 +153,19 @@ class RowGame : ApplicationAdapter() {
     }
 
     override fun render() {
+        if (kesalahan != null) {
+            Gdx.gl.glClearColor(0.04f, 0.09f, 0.2f, 1f)
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+            return
+        }
+        try {
+            gambarSatuFrame()
+        } catch (t: Throwable) {
+            tangkap(t)
+        }
+    }
+
+    private fun gambarSatuFrame() {
         akumulator += min(Gdx.graphics.deltaTime, 0.25f)
         val perTick = 1f / 30f
         var n = 0
@@ -144,7 +187,9 @@ class RowGame : ApplicationAdapter() {
     }
 
     override fun dispose() {
-        renderer.dispose()
+        if (::renderer.isInitialized) {
+            renderer.dispose()
+        }
     }
 
     // ===== Label untuk lapisan Android =====
