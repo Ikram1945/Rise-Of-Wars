@@ -94,6 +94,12 @@ import kotlin.random.Random
  * pulang proporsional. Tombol Rally ada di panel
  * kastil musuh (di samping Aliansi) dan di panel
  * pasukan musuh yang diketuk di peta.
+ *
+ * Koreksi visual (RISE-WARS-V4.3.1): unit rally
+ * BUKAN bola besar — ia digambar sebagai formasi
+ * prajurit seperti pasukan biasa, hanya jumlah
+ * sosoknya berkali lipat (sampai 112, sebanding
+ * kolam gabungan) + satu bendera lambang.
  */
 class SimDunia {
 
@@ -276,6 +282,12 @@ class SimDunia {
         val kontribusi = mutableMapOf<Kubu, Long>()
         var kolam: Long = 0L
         var meluncur: Boolean = false
+
+        /** Arah hadap barisan (untuk gambar formasi). */
+        var arah: Float = 0f
+
+        /** Sedang bergerak tik ini (animasi barisan). */
+        var bergerak: Boolean = false
         fun namaTarget(): String =
             targetKerajaan?.kubu?.nama
                 ?: (targetKubuPasukan?.nama ?: "?")
@@ -1151,7 +1163,10 @@ class SimDunia {
             } else {
                 JARAK_TEMPUR * 0.9f
             }
+            r.bergerak = false
             if (jarak > jarakBerhenti && jarak > 0.01f) {
+                r.arah = atan2(dy, dx)
+                r.bergerak = true
                 r.x += dx / jarak *
                     min(KECEPATAN_RALLY, jarak - jarakBerhenti)
                 r.y += dy / jarak *

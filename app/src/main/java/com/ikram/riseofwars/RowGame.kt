@@ -235,7 +235,7 @@ class RowGame : ApplicationAdapter() {
         if (rallyLabel != null) {
             if (rallyLabel.meluncur) {
                 hasil.add(
-                    proyeksi(rallyLabel.x, rallyLabel.y - 92f, v)
+                    proyeksi(rallyLabel.x, rallyLabel.y - 178f, v)
                 )
             } else {
                 val kk = rallyLabel.pembentuk.kerajaan
@@ -348,23 +348,13 @@ class RowGame : ApplicationAdapter() {
                 )
             }
         }
-        // Rally (v4.3): pasukan gabungan yang berangkat
-        // digambar besar berwarna pembentuk, bercincin
-        // emas dan berbendera — lambang rally.
+        // Rally (v4.3): digambar sebagai FORMASI
+        // prajurit seperti pasukan biasa — hanya jauh
+        // lebih banyak (koreksi pengguna v4.3.1: bukan
+        // bola besar).
         for (r in sim.rallies) {
             if (!r.meluncur || !terlihat(r.x, r.y)) continue
-            renderer.color = Color.valueOf("#E8C33D")
-            renderer.circle(r.x, r.y, 36f, 24)
-            renderer.color = warnaKubu[r.pembentuk]!!
-            renderer.circle(r.x, r.y, 31f, 24)
-            renderer.color = Color.valueOf("#FFFFFF")
-            renderer.rect(r.x - 2f, r.y - 62f, 4f, 52f)
-            renderer.color = Color.valueOf("#FF5252")
-            renderer.triangle(
-                r.x + 2f, r.y - 62f,
-                r.x + 2f, r.y - 44f,
-                r.x + 28f, r.y - 53f
-            )
+            gambarRally(r)
         }
         // Proyektil: titik cahaya di posisi interpolasi.
         for (pr in sim.proyektils) {
@@ -512,6 +502,58 @@ class RowGame : ApplicationAdapter() {
         }
     }
 
+    /**
+     * Formasi prajurit rally (v4.3.1): sosok prajurit
+     * yang sama seperti pasukan biasa (lingkaran warna
+     * kubu + kepala), berbaris 10 per baris — jumlah
+     * tampilnya sebanding kolam gabungan, sampai 112
+     * sosok (4x lipat pasukan biasa yang maks 28).
+     * Satu bendera merah berkibar di barisan belakang
+     * sebagai lambang rally.
+     */
+    private fun gambarRally(r: SimDunia.Rally) {
+        val warna = warnaKubu[r.pembentuk]!!
+        val jumlah = (r.kolam / 2000L).toInt()
+            .coerceIn(28, 112)
+        val cosA = cos(r.arah)
+        val sinA = sin(r.arah)
+        val detail = kamera.zoom < 1.5f
+        val kolom = 10
+        val barisTotal = (jumlah + kolom - 1) / kolom
+        for (i in 0 until jumlah) {
+            val baris = i / kolom
+            val kol = i % kolom
+            val lx = (kol - (kolom - 1) / 2f) * 23f
+            val ly = (baris - (barisTotal - 1) / 2f) * 23f
+            var wx = r.x + (-sinA) * lx + cosA * ly
+            var wy = r.y + cosA * lx + sinA * ly
+            if (r.bergerak) {
+                wy += sin(sim.tick * 0.35f + i * 1.7f) * 1.6f
+            }
+            renderer.color = warna
+            renderer.circle(wx, wy, 8f, 10)
+            if (detail) {
+                renderer.color = Color.valueOf("#FFCC80")
+                renderer.circle(
+                    wx + cosA * 8.2f, wy + sinA * 8.2f,
+                    4.4f, 8
+                )
+            }
+        }
+        // Bendera di tengah barisan paling belakang.
+        val lyB = -((barisTotal - 1) / 2f) * 23f - 16f
+        val bx = r.x + cosA * lyB
+        val by = r.y + sinA * lyB
+        renderer.color = Color.valueOf("#FFFFFF")
+        renderer.rect(bx - 2f, by - 48f, 4f, 48f)
+        renderer.color = Color.valueOf("#FF5252")
+        renderer.triangle(
+            bx + 2f, by - 48f,
+            bx + 2f, by - 32f,
+            bx + 26f, by - 40f
+        )
+    }
+
     // ===== Gambar dunia: garis (Line) =====
 
     private fun gambarDuniaGaris() {
@@ -540,6 +582,12 @@ class RowGame : ApplicationAdapter() {
                     k.x, k.y, SimDunia.JANGKAUAN_KERAJAAN, 48
                 )
             }
+        }
+        // Cincin emas penanda formasi rally (v4.3.1).
+        for (r in sim.rallies) {
+            if (!r.meluncur) continue
+            renderer.color = Color(0.91f, 0.76f, 0.24f, 0.8f)
+            renderer.circle(r.x, r.y, 158f, 44)
         }
         // Cincin pasukan pemain + garis perintah seret.
         val pemain = sim.pemainKubu()
