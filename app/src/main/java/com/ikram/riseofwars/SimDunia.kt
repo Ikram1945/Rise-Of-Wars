@@ -151,6 +151,16 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.6.1 (RISE-WARS-V5.6.1, laporan pemain):
+ * sosok KAVALERI diperkecil ~0,72x (semua
+ * lingkaran & jarak gambar di RowGame) — dulu
+ * bentang totalnya ±35px vs infantri ±20px,
+ * jadi saat peta di-zoom kavaleri terlihat
+ * jauh lebih besar dan tak sejajar; kini
+ * bentangnya ±25px, badan lebih ramping dari
+ * prajurit infantri, dan slot formasinya
+ * dirapatkan (x1,15/x1,3).
+ *
  * v5.6 (RISE-WARS-V5.6, laporan pemain): BOT
  * KINI BENAR-BENAR MENGELUARKAN KAVALERI —
  * di v5.5 sasaran latih kuda bot hanya 1/3
@@ -873,16 +883,17 @@ class SimDunia {
      *  pasukan yang daftarnya kosong TIDAK akan
      *  tergambar di peta walau hidup & bertarung). */
     /** Slot formasi satu prajurit visual: BERKUDA
-     *  memakai jarak lebih lebar (v5.6) — sosok
-     *  kudanya ±29px panjang; di jarak infantri
-     *  (26px) mereka bertumpuk jadi satu gumpalan
-     *  yang terlihat diam. */
+     *  memakai jarak sedikit lebih lebar (v5.6;
+     *  dirapatkan lagi v5.6.1 setelah sosok kudanya
+     *  diperkecil) — sosok kudanya ±25px panjang;
+     *  di jarak infantri (26px) mereka bertumpuk
+     *  jadi satu gumpalan yang terlihat diam. */
     private fun slotUntuk(
         berkuda: Boolean, i: Int
     ): Pair<Float, Float> {
         val (lx, ly) = slotLokal[i]
         return if (berkuda) {
-            (lx * 1.3f) to (ly * 1.5f)
+            (lx * 1.15f) to (ly * 1.3f)
         } else {
             lx to ly
         }
