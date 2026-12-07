@@ -34,6 +34,14 @@ Rise of Kingdoms. Simulasi murni Kotlin, render GPU dengan
 - Pasukan lapangan musnah **bukan** kekalahan — keluarkan
   garnisun lagi. **Kerajaan hancur = tersingkir.**
   Menang = hancurkan semua kerajaan musuh.
+- **🤝 Aliansi (v4):** ketuk kerajaan lain untuk membuka
+  menunya — minta/terima/tolak aliansi (maks 3 sekutu),
+  kirim emas, kirim bantuan. Sekutu tidak bisa saling
+  serang dan ditandai 🤝 + cincin hijau; ada peringatan
+  saat kerajaan sekutu diserang. Kiriman berjalan sebagai
+  **konvoi ber-HP** yang bisa diserang musuh di jalan.
+  HP kerajaan pulih perlahan selama tidak diserang.
+  Layar pertempuran tampil **landscape**.
 
 ## Struktur
 

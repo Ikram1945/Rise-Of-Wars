@@ -47,6 +47,10 @@ class RowGame : ApplicationAdapter() {
     var kesalahan: Throwable? = null
     var onKesalahan: ((Throwable) -> Unit)? = null
 
+    /** Dipanggil saat pemain MENGETUK sebuah kerajaan
+     *  (sentuh singkat tanpa seret): indeks kubu pemilik. */
+    var onKetukKerajaan: ((Int) -> Unit)? = null
+
     private fun tangkap(t: Throwable) {
         if (kesalahan == null) {
             kesalahan = t
@@ -286,6 +290,20 @@ class RowGame : ApplicationAdapter() {
             if (!terlihat(p.x, p.y)) continue
             gambarPasukan(p)
         }
+        // Konvoi (v4): rombongan kecil berwarna kubu
+        // pengirim; gerobak emas digambar persegi emas.
+        for (kv in sim.konvois) {
+            if (!terlihat(kv.x, kv.y)) continue
+            val warna = warnaKubu[kv.dari]!!
+            renderer.color = warna
+            renderer.circle(kv.x - 16f, kv.y + 8f, 9f, 10)
+            renderer.circle(kv.x + 16f, kv.y + 8f, 9f, 10)
+            renderer.circle(kv.x, kv.y - 10f, 10f, 10)
+            if (kv.muatanEmas > 0L) {
+                renderer.color = Color.valueOf("#FFC93D")
+                renderer.rect(kv.x - 10f, kv.y - 4f, 20f, 14f)
+            }
+        }
         // Proyektil: titik cahaya di posisi interpolasi.
         for (pr in sim.proyektils) {
             val t = pr.umur / 10f
@@ -440,9 +458,15 @@ class RowGame : ApplicationAdapter() {
         renderer.color = Color.valueOf("#E8C33D")
         renderer.rect(0f, 0f, SimDunia.DUNIA, SimDunia.DUNIA)
         // Lingkaran jangkauan kerajaan yang diserang / milikmu.
+        val pemainUntukCincin = sim.pemainKubu()
         for (kubu in sim.kubus) {
             val k = kubu.kerajaan
             if (k.hancur) continue
+            // Cincin hijau: kerajaan sekutu pemain (v4).
+            if (sim.beraliansi(pemainUntukCincin, kubu)) {
+                renderer.color = Color(0.30f, 0.85f, 0.40f, 0.75f)
+                renderer.circle(k.x, k.y, 122f, 40)
+            }
             if (k.diserang) {
                 renderer.color = Color(0.92f, 0.22f, 0.26f, 0.8f)
                 renderer.circle(
@@ -558,6 +582,11 @@ class RowGame : ApplicationAdapter() {
 
     private inner class ProsesorSentuh : InputAdapter() {
 
+        // Penanda ketukan (untuk menu kerajaan, v4).
+        private var turunX: Int = 0
+        private var turunY: Int = 0
+        private var turunWaktu: Long = 0L
+
         override fun touchDown(
             screenX: Int,
             screenY: Int,
@@ -565,6 +594,9 @@ class RowGame : ApplicationAdapter() {
             button: Int
         ): Boolean {
             if (pointer == 0) {
+                turunX = screenX
+                turunY = screenY
+                turunWaktu = System.currentTimeMillis()
                 val dunia = keDunia(screenX.toFloat(), screenY.toFloat())
                 val pp = sim.pemainKubu().pasukan
                 if (pp != null && !pp.musnah &&
@@ -633,6 +665,36 @@ class RowGame : ApplicationAdapter() {
             pointer: Int,
             button: Int
         ): Boolean {
+            // Ketukan singkat tanpa seret di mode geser
+            // peta = ketuk: buka menu kerajaan yang kena.
+            if (pointer == 0 && modeSentuh == 2 &&
+                System.currentTimeMillis() - turunWaktu < 350L &&
+                hypot(
+                    (screenX - turunX).toFloat(),
+                    (screenY - turunY).toFloat()
+                ) < 30f
+            ) {
+                val dunia = keDunia(
+                    screenX.toFloat(), screenY.toFloat()
+                )
+                val kena = sim.kubus
+                    .filter { !it.kerajaan.hancur }
+                    .minByOrNull {
+                        hypot(
+                            it.kerajaan.x - dunia.x,
+                            it.kerajaan.y - dunia.y
+                        )
+                    }
+                    ?.takeIf {
+                        hypot(
+                            it.kerajaan.x - dunia.x,
+                            it.kerajaan.y - dunia.y
+                        ) < 160f
+                    }
+                if (kena != null) {
+                    onKetukKerajaan?.invoke(kena.indeks)
+                }
+            }
             if (modeSentuh == 1 && pointer == 0) {
                 sim.perintahGerakPemain(seretDuniaX, seretDuniaY)
                 modeSentuh = 0

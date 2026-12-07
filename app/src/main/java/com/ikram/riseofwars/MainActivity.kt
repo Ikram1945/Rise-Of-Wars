@@ -117,6 +117,22 @@ class MainActivity : AppCompatActivity() {
                     "langsung masuk garnisun. Bot juga menjarah " +
                     "dan berlatih, jadi jangan biarkan emasmu " +
                     "menganggur untuk dirampas.\n\n" +
+                    "❤️‍🩹 Kerajaan yang sedang tidak diserang " +
+                    "memperbaiki HP-nya perlahan — pengepungan " +
+                    "harus ditekan terus.\n\n" +
+                    "🤝 ALIANSI: KETUK kerajaan lain untuk " +
+                    "membuka menunya — minta aliansi, jawab " +
+                    "permintaan, kirim emas, kirim bantuan. " +
+                    "Sekutu TIDAK bisa saling serang (maks 3 " +
+                    "sekutu), ditandai 🤝 dan cincin hijau. " +
+                    "Bot juga beraliansi satu sama lain dan " +
+                    "bisa memintamu.\n\n" +
+                    "🐫 KONVOI: kiriman emas & bantuan berjalan " +
+                    "di peta sebagai rombongan ber-HP — musuh " +
+                    "di jalan bisa menghancurkannya dan " +
+                    "merampas emasnya. Pasukanmu juga bisa " +
+                    "MASUK kerajaan sekutu untuk membantunya " +
+                    "bertahan.\n\n" +
                     "☠️ Pasukan lapangan musnah BUKAN kekalahan — " +
                     "keluarkan garnisunmu lagi. Tapi kerajaan " +
                     "HANCUR = tersingkir.\n\n" +

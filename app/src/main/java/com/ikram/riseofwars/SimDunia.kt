@@ -47,6 +47,16 @@ import kotlin.random.Random
  * Emas dibelanjakan untuk MELATIH pasukan: 1 emas per
  * prajurit, selesai 1 unit (100 prajurit) per 2 detik,
  * mengalir masuk garnisun. Bot melakukan hal yang sama.
+ *
+ * ALIANSI & KONVOI (RISE-WARS-V4, perintah pengguna):
+ * HP kerajaan pulih perlahan selama tidak diserang.
+ * Kubu bisa beraliansi (pemain lewat menu ketuk
+ * kerajaan; bot ke bot dan bot ke pemain juga bisa) —
+ * sekutu tidak bisa saling serang, ditandai 🤝, dan
+ * saling membantu: pemberitahuan saat sekutu diserang,
+ * pasukan bisa masuk kerajaan sekutu, dan kiriman
+ * emas/pasukan berjalan sebagai KONVOI ber-HP yang
+ * bisa diserang musuh di tengah jalan.
  */
 class SimDunia {
 
@@ -59,6 +69,26 @@ class SimDunia {
         // Rekrutmen bebas diperlambat di v3: jalur utama
         // pertumbuhan pasukan sekarang LATIHAN beremas.
         const val REKRUT_PER_TICK = 3L
+
+        // ===== v4: pemulihan, aliansi, konvoi =====
+
+        /** HP kerajaan pulih per tik damage bila aman. */
+        const val REGEN_HP_TICK = 60L
+
+        /** Maksimum sekutu per kubu. */
+        const val MAKS_SEKUTU = 3
+
+        /** Kecepatan unit konvoi (unit dunia per tik). */
+        const val KECEPATAN_KONVOI = 2.2f
+
+        /** Jarak konvoi dianggap sampai di kerajaan tujuan. */
+        const val JARAK_SAMPAI_KONVOI = 130f
+
+        /** Pasukan pengawal konvoi emas (dari garnisun). */
+        const val PENGAWAL_KONVOI = 3_000L
+
+        /** Garnisun minimum untuk bisa mengirim konvoi emas. */
+        const val MIN_GARNISUN_KONVOI = 500L
         const val GARNISUN_MAKS_REKRUT = 150_000L
 
         /**
@@ -122,6 +152,29 @@ class SimDunia {
 
         /** Akumulator pecahan kemajuan latihan. */
         var akumLatih: Float = 0f
+
+        /** Kabar "sekutu diserang" sudah dikirim episode ini. */
+        var waspadaTerkirim: Boolean = false
+    }
+
+    /**
+     * Unit konvoi (v4): rombongan berjalan dari kerajaan
+     * pengirim ke kerajaan sekutu — membawa emas (dengan
+     * pengawal dari garnisun) atau pasukan bantuan.
+     * Kolamnya adalah HP-nya: musuh di jalan bisa
+     * menyerangnya, dan emas yang dibawanya dirampas
+     * pembunuhnya bila ia hancur.
+     */
+    class UnitKonvoi(
+        val dari: Kubu,
+        val tujuan: Kerajaan,
+        val muatanEmas: Long,
+        var kolam: Long,
+        var x: Float,
+        var y: Float,
+        val untukPasukan: Boolean
+    ) {
+        var musnah: Boolean = false
     }
 
     class Kubu(
@@ -135,7 +188,19 @@ class SimDunia {
 
         /** Harta emas kubu (sumber daya v3). */
         var emas: Long = MesinPerang.EMAS_AWAL
+
+        /** Tik terakhir kubu ini mengirim bantuan sekutu. */
+        var tikBantuanTerakhir: Long = -100_000L
     }
+
+    /** Semua konvoi yang sedang berjalan di peta (v4). */
+    val konvois = mutableListOf<UnitKonvoi>()
+
+    private val daftarPeristiwa = mutableListOf<String>()
+
+    /** Riwayat peristiwa terakhir (untuk umpan notifikasi). */
+    val riwayatPeristiwa: List<String>
+        get() = daftarPeristiwa.toList()
 
     class Partikel(
         var x: Float, var y: Float,
@@ -263,9 +328,13 @@ class SimDunia {
         val kubu = pemainKubu()
         val p = kubu.pasukan ?: return
         if (p.musnah || kubu.kerajaan.hancur) return
-        // Seret ke kerajaan musuh = perintah mengepungnya.
+        // Seret ke kerajaan musuh = perintah mengepungnya
+        // (kerajaan sekutu tak pernah jadi sasaran, v4).
         val kerajaanMusuh = kubus
-            .filter { it !== kubu && !it.kerajaan.hancur }
+            .filter {
+                it !== kubu && !it.kerajaan.hancur &&
+                    !beraliansi(kubu, it)
+            }
             .map { it.kerajaan }
             .minByOrNull { hypot(it.x - x, it.y - y) }
         if (kerajaanMusuh != null &&
@@ -334,6 +403,10 @@ class SimDunia {
     private fun catatPeristiwa(teks: String) {
         peristiwa = teks
         nomorPeristiwa++
+        daftarPeristiwa.add(teks)
+        while (daftarPeristiwa.size > 6) {
+            daftarPeristiwa.removeAt(0)
+        }
     }
 
     // ===== Langkah simulasi =====
@@ -342,8 +415,10 @@ class SimDunia {
         if (selesai) return
         tick++
         val terlibat = hitungKeterlibatan()
+        kabariSekutuDiserang()
         perbaruiStatusTempur(terlibat)
         gerakkanSemua(terlibat)
+        gerakkanKonvoi()
         prosesLatih()
         if (tick % TICK_DAMAGE == 0L) {
             terapkanDamage(terlibat)
@@ -407,6 +482,365 @@ class SimDunia {
         }
     }
 
+    // ===== Aliansi & konvoi (v4) =====
+
+    /** Pasangan sekutu, kunci min*100+maks indeks kubu. */
+    private val relasiSekutu = mutableSetOf<Int>()
+
+    /** Permintaan tertunda, kunci dari*100+ke (berarah). */
+    private val permintaanSekutu = mutableSetOf<Int>()
+
+    private fun kunciPasangan(a: Int, b: Int): Int =
+        min(a, b) * 100 + max(a, b)
+
+    /** Dua kubu beraliansi? Sekutu TIDAK bisa saling serang. */
+    fun beraliansi(a: Kubu, b: Kubu): Boolean =
+        a !== b &&
+            kunciPasangan(a.indeks, b.indeks) in relasiSekutu
+
+    fun daftarSekutu(kubu: Kubu): List<Kubu> =
+        kubus.filter { it !== kubu && beraliansi(kubu, it) }
+
+    /** Kekuatan kasar satu kubu: pasukan + garnisun. */
+    fun totalKekuatan(kubu: Kubu): Long =
+        (kubu.pasukan?.kolam ?: 0L) + kubu.kerajaan.garnisun
+
+    /**
+     * Akal penerima permintaan aliansi (deterministik):
+     * terima bila penawar sekuat/lebih kuat darinya, atau
+     * kerajaannya sedang diserang, atau ia belum punya
+     * sekutu dan penawar minimal setengah kekuatannya.
+     */
+    private fun nilaiPenerimaan(
+        penawar: Kubu, penerima: Kubu
+    ): Boolean {
+        if (daftarSekutu(penerima).size >= MAKS_SEKUTU) {
+            return false
+        }
+        if (daftarSekutu(penawar).size >= MAKS_SEKUTU) {
+            return false
+        }
+        val a = totalKekuatan(penawar)
+        val b = totalKekuatan(penerima)
+        return a >= b || penerima.kerajaan.diserang ||
+            (daftarSekutu(penerima).isEmpty() && a * 2L >= b)
+    }
+
+    /**
+     * Minta aliansi dari [dari] ke [ke]. Ke pemain:
+     * permintaan disimpan tertunda sampai ia menjawab
+     * lewat menu kerajaannya. Ke bot: diputuskan saat
+     * itu juga. True bila aliansi terbentuk.
+     */
+    fun mintaAliansi(dari: Kubu, ke: Kubu): Boolean {
+        if (dari === ke || ke.kerajaan.hancur ||
+            dari.kerajaan.hancur
+        ) {
+            return false
+        }
+        if (beraliansi(dari, ke)) return true
+        if (ke.pemain) {
+            if (permintaanSekutu.add(
+                    dari.indeks * 100 + ke.indeks
+                )
+            ) {
+                catatPeristiwa(
+                    "📩 ${dari.nama} meminta aliansi — " +
+                        "ketuk kerajaannya untuk menjawab!"
+                )
+            }
+            return false
+        }
+        if (!nilaiPenerimaan(dari, ke)) {
+            if (dari.pemain) {
+                catatPeristiwa(
+                    "❌ ${ke.nama} menolak permintaan " +
+                        "aliansimu"
+                )
+            }
+            return false
+        }
+        bentukAliansi(dari, ke)
+        return true
+    }
+
+    private fun bentukAliansi(a: Kubu, b: Kubu) {
+        relasiSekutu.add(kunciPasangan(a.indeks, b.indeks))
+        permintaanSekutu.remove(a.indeks * 100 + b.indeks)
+        permintaanSekutu.remove(b.indeks * 100 + a.indeks)
+        bersihkanSasaranBersama(a, b)
+        catatPeristiwa(
+            "🤝 ALIANSI terbentuk: ${a.nama} + ${b.nama}"
+        )
+    }
+
+    /** Hentikan saling incar antara dua kubu yang baru
+     *  beraliansi (senjata diturunkan saat itu juga). */
+    private fun bersihkanSasaranBersama(a: Kubu, b: Kubu) {
+        for ((x, y) in listOf(a to b, b to a)) {
+            val p = x.pasukan ?: continue
+            if (p.sasaranPasukan?.kubu === y) {
+                p.sasaranPasukan = null
+            }
+            if (p.sasaranKerajaan?.kubu === y) {
+                p.sasaranKerajaan = null
+            }
+        }
+    }
+
+    fun putusAliansi(a: Kubu, b: Kubu) {
+        if (relasiSekutu.remove(
+                kunciPasangan(a.indeks, b.indeks)
+            )
+        ) {
+            catatPeristiwa(
+                "💔 Aliansi ${a.nama} + ${b.nama} putus"
+            )
+        }
+    }
+
+    // ----- API aliansi untuk pemain -----
+
+    fun pemainMintaAliansi(indeks: Int): Boolean =
+        mintaAliansi(pemainKubu(), kubus[indeks])
+
+    fun adaPermintaanDari(indeks: Int): Boolean =
+        (indeks * 100 + pemainKubu().indeks) in
+            permintaanSekutu
+
+    fun pemainTerimaAliansi(indeks: Int): Boolean {
+        val pemain = pemainKubu()
+        val dari = kubus[indeks]
+        if (!adaPermintaanDari(indeks)) return false
+        if (daftarSekutu(pemain).size >= MAKS_SEKUTU ||
+            daftarSekutu(dari).size >= MAKS_SEKUTU
+        ) {
+            return false
+        }
+        bentukAliansi(dari, pemain)
+        return true
+    }
+
+    fun pemainTolakAliansi(indeks: Int) {
+        permintaanSekutu.remove(
+            indeks * 100 + pemainKubu().indeks
+        )
+        catatPeristiwa(
+            "❌ Kau menolak aliansi ${kubus[indeks].nama}"
+        )
+    }
+
+    fun pemainPutusAliansi(indeks: Int) =
+        putusAliansi(pemainKubu(), kubus[indeks])
+
+    fun pemainBeraliansiDengan(indeks: Int): Boolean =
+        beraliansi(pemainKubu(), kubus[indeks])
+
+    // ----- Konvoi: kirim emas & bantuan -----
+
+    /**
+     * Kirim emas antarsekutu lewat konvoi berjalan:
+     * dikawal [PENGAWAL_KONVOI] prajurit dari garnisun
+     * pengirim (kolam konvoi = HP rombongan). Musuh di
+     * jalan bisa menghancurkannya dan merampas emasnya.
+     */
+    fun kirimEmas(dari: Kubu, ke: Kubu, jumlah: Long): Boolean {
+        if (!beraliansi(dari, ke) || ke.kerajaan.hancur ||
+            jumlah <= 0L
+        ) {
+            return false
+        }
+        if (dari.emas < jumlah) return false
+        val kDari = dari.kerajaan
+        if (kDari.hancur ||
+            kDari.garnisun < MIN_GARNISUN_KONVOI
+        ) {
+            return false
+        }
+        val pengawal = min(PENGAWAL_KONVOI, kDari.garnisun)
+        dari.emas -= jumlah
+        kDari.garnisun -= pengawal
+        konvois.add(
+            UnitKonvoi(
+                dari, ke.kerajaan, jumlah, pengawal,
+                kDari.x, kDari.y, false
+            )
+        )
+        if (dari.pemain || ke.pemain) {
+            catatPeristiwa(
+                "🐫 ${dari.nama} mengirim 🪙 " +
+                    "${MesinPerang.formatAngka(jumlah)} " +
+                    "ke ${ke.nama}"
+            )
+        }
+        return true
+    }
+
+    /** Kirim pasukan bantuan dari garnisun ke sekutu. */
+    fun kirimBantuan(
+        dari: Kubu, ke: Kubu, jumlah: Long
+    ): Boolean {
+        if (!beraliansi(dari, ke) || ke.kerajaan.hancur ||
+            jumlah <= 0L
+        ) {
+            return false
+        }
+        val kDari = dari.kerajaan
+        if (kDari.hancur || kDari.garnisun < jumlah) {
+            return false
+        }
+        kDari.garnisun -= jumlah
+        konvois.add(
+            UnitKonvoi(
+                dari, ke.kerajaan, 0L, jumlah,
+                kDari.x, kDari.y, true
+            )
+        )
+        if (dari.pemain || ke.pemain) {
+            catatPeristiwa(
+                "🐫 ${dari.nama} mengirim ⚔️ " +
+                    "${MesinPerang.formatAngka(jumlah)} " +
+                    "pasukan ke ${ke.nama}"
+            )
+        }
+        return true
+    }
+
+    /** Kirim emas pemain; null = terkirim, selain itu
+     *  pesan alasan kegagalan untuk ditampilkan. */
+    fun pemainKirimEmas(indeks: Int, jumlah: Long): String? {
+        val pemain = pemainKubu()
+        val tujuan = kubus.getOrNull(indeks)
+            ?: return "Kubu tak dikenal"
+        if (!beraliansi(pemain, tujuan)) {
+            return "Kau belum beraliansi dengannya"
+        }
+        if (pemain.emas < jumlah) return "Emasmu tak cukup"
+        if (pemain.kerajaan.garnisun < MIN_GARNISUN_KONVOI) {
+            return "Garnisunmu terlalu sedikit untuk " +
+                "mengawal konvoi (min " +
+                "$MIN_GARNISUN_KONVOI)"
+        }
+        return if (kirimEmas(pemain, tujuan, jumlah)) {
+            null
+        } else {
+            "Pengiriman gagal"
+        }
+    }
+
+    /** Kirim bantuan pemain; null = terkirim. */
+    fun pemainKirimBantuan(
+        indeks: Int, jumlah: Long
+    ): String? {
+        val pemain = pemainKubu()
+        val tujuan = kubus.getOrNull(indeks)
+            ?: return "Kubu tak dikenal"
+        if (!beraliansi(pemain, tujuan)) {
+            return "Kau belum beraliansi dengannya"
+        }
+        if (pemain.kerajaan.garnisun < jumlah) {
+            return "Garnisunmu tak cukup untuk bantuan itu"
+        }
+        return if (kirimBantuan(pemain, tujuan, jumlah)) {
+            null
+        } else {
+            "Pengiriman gagal"
+        }
+    }
+
+    /** Pasukan lapangan melebur ke garnisun SEKUTU:
+     *  menghadang & memperkuat pertahanannya. */
+    private fun masukKerajaanSekutu(kubu: Kubu, tuan: Kubu) {
+        val p = kubu.pasukan ?: return
+        tuan.kerajaan.garnisun += p.kolam
+        kubu.pasukan = null
+        catatPeristiwa(
+            "🤝 ${kubu.nama} masuk membantu kerajaan " +
+                tuan.nama
+        )
+    }
+
+    /** Sekutu terdekat yang kerajaannya dalam jangkauan
+     *  masuk pasukan pemain, bila ada. */
+    fun sekutuTerdekatPemain(): Kubu? {
+        val pemain = pemainKubu()
+        val p = pemain.pasukan ?: return null
+        if (p.musnah) return null
+        return daftarSekutu(pemain)
+            .filter { !it.kerajaan.hancur }
+            .minByOrNull {
+                hypot(it.kerajaan.x - p.x, it.kerajaan.y - p.y)
+            }
+            ?.takeIf {
+                hypot(it.kerajaan.x - p.x, it.kerajaan.y - p.y) <
+                    JARAK_MASUK
+            }
+    }
+
+    fun pemainBisaMasukSekutu(): Boolean =
+        sekutuTerdekatPemain() != null
+
+    fun perintahMasukSekutuPemain(): Boolean {
+        val tuan = sekutuTerdekatPemain() ?: return false
+        masukKerajaanSekutu(pemainKubu(), tuan)
+        return true
+    }
+
+    /** Gerak & penyerahan konvoi, per tik sim. */
+    private fun gerakkanKonvoi() {
+        val it = konvois.iterator()
+        while (it.hasNext()) {
+            val kv = it.next()
+            if (kv.musnah || kv.tujuan.hancur) {
+                it.remove()
+                continue
+            }
+            val tujuan = kv.tujuan
+            val dx = tujuan.x - kv.x
+            val dy = tujuan.y - kv.y
+            val jarak = hypot(dx, dy)
+            if (jarak < JARAK_SAMPAI_KONVOI) {
+                tujuan.kubu.emas += kv.muatanEmas
+                tujuan.garnisun += kv.kolam
+                if (kv.dari.pemain || tujuan.kubu.pemain) {
+                    catatPeristiwa(
+                        if (kv.muatanEmas > 0L) {
+                            "🪙 Kiriman ${kv.dari.nama} tiba " +
+                                "di ${tujuan.kubu.nama}"
+                        } else {
+                            "⚔️ Bantuan ${kv.dari.nama} tiba " +
+                                "di ${tujuan.kubu.nama}"
+                        }
+                    )
+                }
+                it.remove()
+                continue
+            }
+            kv.x += dx / jarak * KECEPATAN_KONVOI
+            kv.y += dy / jarak * KECEPATAN_KONVOI
+        }
+    }
+
+    /** Kabar sekali per episode: sekutu pemain diserang. */
+    private fun kabariSekutuDiserang() {
+        val pemain = pemainKubu()
+        for (kubu in kubus) {
+            val k = kubu.kerajaan
+            if (kubu === pemain || !beraliansi(pemain, kubu)) {
+                k.waspadaTerkirim = false
+                continue
+            }
+            if (k.diserang && !k.waspadaTerkirim) {
+                k.waspadaTerkirim = true
+                catatPeristiwa(
+                    "⚠️ Kerajaan sekutu ${kubu.nama} DISERANG!"
+                )
+            } else if (!k.diserang) {
+                k.waspadaTerkirim = false
+            }
+        }
+    }
+
     /**
      * Siapa melawan siapa: pasukan → daftar sasaran
      * (PasukanLapangan dan/atau Kerajaan musuh). Sekalian
@@ -423,6 +857,8 @@ class SimDunia {
             val a = semua[i]
             for (j in i + 1 until semua.size) {
                 val b = semua[j]
+                // Sekutu tidak pernah saling serang (v4).
+                if (beraliansi(a.kubu, b.kubu)) continue
                 if (hypot(a.x - b.x, a.y - b.y) < JARAK_TEMPUR) {
                     hasil[a]?.add(b)
                     hasil[b]?.add(a)
@@ -430,7 +866,10 @@ class SimDunia {
             }
             // Pengepungan: pasukan dalam jangkauan kerajaan musuh.
             for (kubu in kubus) {
-                if (kubu === a.kubu || kubu.kerajaan.hancur) continue
+                if (kubu === a.kubu || kubu.kerajaan.hancur) {
+                    continue
+                }
+                if (beraliansi(a.kubu, kubu)) continue
                 val k = kubu.kerajaan
                 if (hypot(a.x - k.x, a.y - k.y) < JANGKAUAN_KERAJAAN) {
                     hasil[a]?.add(k)
@@ -629,12 +1068,13 @@ class SimDunia {
                 }
             }
         }
-        // Kerajaan → semua penyerang dalam jangkauannya.
+        // Kerajaan → semua penyerang dalam jangkauannya
+        // (pasukan sekutu tidak ditembaki, v4).
         for (kubu in kubus) {
             val k = kubu.kerajaan
             if (k.hancur) continue
             val penyerang = kubus
-                .filter { it !== kubu }
+                .filter { it !== kubu && !beraliansi(it, kubu) }
                 .mapNotNull { it.pasukan }
                 .filter {
                     !it.musnah &&
@@ -658,6 +1098,40 @@ class SimDunia {
                 tambahPartikel(k.x, k.y)
             }
         }
+        // Konvoi (v4): musuh konvoi yang berada dalam
+        // jangkauan tempur menyerangnya; pengawalnya
+        // membalas. Emas rampasan jatuh ke penyerang
+        // terkuat bila konvoi hancur.
+        val deltaKonvoi = mutableMapOf<UnitKonvoi, Long>()
+        val penyerangKonvoi =
+            mutableMapOf<UnitKonvoi, List<PasukanLapangan>>()
+        for (kv in konvois) {
+            if (kv.musnah) continue
+            val penyerang = kubus
+                .filter {
+                    it !== kv.dari && !beraliansi(it, kv.dari)
+                }
+                .mapNotNull { it.pasukan }
+                .filter {
+                    !it.musnah &&
+                        hypot(it.x - kv.x, it.y - kv.y) <
+                        JARAK_TEMPUR
+                }
+            if (penyerang.isEmpty()) continue
+            penyerangKonvoi[kv] = penyerang
+            for (a in penyerang) {
+                deltaKonvoi[kv] = (deltaKonvoi[kv] ?: 0L) +
+                    MesinPerang.korban(
+                        a.kolam, 1f, multAkhir, penyerang.size,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+                deltaPasukan[a] = (deltaPasukan[a] ?: 0L) +
+                    MesinPerang.korban(
+                        kv.kolam, 1f, multAkhir, penyerang.size,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+            }
+        }
         // Terapkan semua delta sekaligus (adil, tanpa urutan).
         for ((p, d) in deltaPasukan) {
             if (p.musnah) continue
@@ -675,6 +1149,37 @@ class SimDunia {
             if (k.hancur) continue
             k.hp = max(0L, k.hp - d)
             if (k.hp == 0L) hancurkanKerajaan(k)
+        }
+        // Terapkan kerusakan konvoi + rampasan bila hancur.
+        for ((kv, d) in deltaKonvoi) {
+            kv.kolam = max(0L, kv.kolam - d)
+            if (kv.kolam == 0L && !kv.musnah) {
+                kv.musnah = true
+                val penyerang =
+                    penyerangKonvoi[kv].orEmpty()
+                if (kv.muatanEmas > 0L &&
+                    penyerang.isNotEmpty()
+                ) {
+                    val perampas =
+                        penyerang.maxByOrNull { it.kolam }!!
+                    perampas.kubu.emas += kv.muatanEmas
+                    catatPeristiwa(
+                        "💥 Konvoi emas ${kv.dari.nama} " +
+                            "dirampas ${perampas.kubu.nama}!"
+                    )
+                } else if (kv.untukPasukan) {
+                    catatPeristiwa(
+                        "💥 Rombongan bantuan " +
+                            "${kv.dari.nama} dihancurkan " +
+                            "di jalan!"
+                    )
+                } else if (kv.muatanEmas > 0L) {
+                    catatPeristiwa(
+                        "💥 Konvoi emas ${kv.dari.nama} " +
+                            "hancur di jalan!"
+                    )
+                }
+            }
         }
         // Kilat + debu pertempuran lapangan.
         for ((p, sasaran) in terlibat) {
@@ -699,6 +1204,13 @@ class SimDunia {
             // selama kerajaan berdiri, bahkan di Zaman
             // Kacau — emaslah yang membiayai latihan.
             kubu.emas += MesinPerang.EMAS_PER_TICK
+            // Pemulihan HP (v4): kerajaan yang sedang
+            // tidak diserang memperbaiki bangunannya
+            // perlahan — pengepungan harus ditekan terus,
+            // tidak bisa dicicil lalu ditinggal lama.
+            if (!k.diserang && k.hp in 1L until HP_KERAJAAN) {
+                k.hp = min(HP_KERAJAAN, k.hp + REGEN_HP_TICK)
+            }
             if (tick >= TIK_ZAMAN_KACAU) continue
             if (k.garnisun < GARNISUN_MAKS_REKRUT) {
                 k.garnisun = min(
@@ -752,6 +1264,18 @@ class SimDunia {
         val tertinggal = k.garnisun
         k.garnisun = 0L
         k.antreanLatih = 0L
+        // Aliansi kubu yang runtuh ikut bubar (v4), dan
+        // konvoi dari/ke kerajaannya batal di tengah jalan.
+        val idxKubu = k.kubu.indeks
+        relasiSekutu.removeAll {
+            it / 100 == idxKubu || it % 100 == idxKubu
+        }
+        permintaanSekutu.removeAll {
+            it / 100 == idxKubu || it % 100 == idxKubu
+        }
+        konvois.removeAll {
+            it.dari === k.kubu || it.tujuan === k
+        }
         // RAMPASAN RUNTUHAN (v3): separuh harta korban
         // dibagi rata para penyerang yang masih berada di
         // sekitar kerajaan; sisanya lenyap bersamanya.
@@ -848,11 +1372,14 @@ class SimDunia {
                     pesanLatih(kubu, min(15_000L, mampu))
                 }
             }
+            // Diplomasi & solidaritas sekutu (v4).
+            perilakuAliansi(kubu, k)
             val penyerangKerajaan = kubus
                 .filter { it !== kubu }
                 .mapNotNull { it.pasukan }
                 .filter {
                     !it.musnah &&
+                        !beraliansi(it.kubu, kubu) &&
                         hypot(it.x - k.x, it.y - k.y) <
                         JANGKAUAN_KERAJAAN + 60f
                 }
@@ -921,7 +1448,9 @@ class SimDunia {
             val musuhLapangan = kubus
                 .filter { it !== kubu }
                 .mapNotNull { it.pasukan }
-                .filter { !it.musnah }
+                .filter {
+                    !it.musnah && !beraliansi(it.kubu, kubu)
+                }
             val mangsa = musuhLapangan
                 .filter {
                     it.kolam < p.kolam * 1.0 &&
@@ -936,7 +1465,10 @@ class SimDunia {
             // …atau kepung kerajaan terlemah yang sanggup
             // ditembus (pertahanannya < 85% kekuatan kita).
             val kerajaanMangsa = kubus
-                .filter { it !== kubu && !it.kerajaan.hancur }
+                .filter {
+                    it !== kubu && !it.kerajaan.hancur &&
+                        !beraliansi(kubu, it)
+                }
                 .map { it.kerajaan }
                 .filter {
                     MesinPerang.poolPertahanan(it.garnisun) <
@@ -965,13 +1497,77 @@ class SimDunia {
         }
     }
 
+    /**
+     * Perilaku aliansi bot (v4): sesekali membentuk
+     * aliansi baru (ke pemain hanya saat terdesak atau
+     * lebih lemah — permintaannya tertunda menunggu
+     * jawaban pemain), mengirim bantuan ke sekutu yang
+     * diserang, menghadiahkan emas ke sekutu termiskin,
+     * dan masuk ke kerajaan sekutu yang diserang bila
+     * pasukannya kebetulan dekat.
+     */
+    private fun perilakuAliansi(kubu: Kubu, k: Kerajaan) {
+        if (daftarSekutu(kubu).size < MAKS_SEKUTU &&
+            Random.nextFloat() < 0.03f
+        ) {
+            val kandidat = kubus
+                .filter {
+                    it !== kubu && !it.kerajaan.hancur &&
+                        !beraliansi(kubu, it)
+                }
+                .randomOrNull()
+            if (kandidat != null) {
+                if (kandidat.pemain) {
+                    if (k.diserang ||
+                        totalKekuatan(kubu) <
+                        totalKekuatan(kandidat)
+                    ) {
+                        mintaAliansi(kubu, kandidat)
+                    }
+                } else {
+                    mintaAliansi(kubu, kandidat)
+                }
+            }
+        }
+        val sekutuDiserang = daftarSekutu(kubu)
+            .firstOrNull { it.kerajaan.diserang }
+        if (sekutuDiserang != null &&
+            k.garnisun >= 40_000L &&
+            tick - kubu.tikBantuanTerakhir > 900L &&
+            kirimBantuan(kubu, sekutuDiserang, 10_000L)
+        ) {
+            kubu.tikBantuanTerakhir = tick
+        }
+        if (kubu.emas >= 40_000L &&
+            Random.nextFloat() < 0.25f
+        ) {
+            val miskin = daftarSekutu(kubu)
+                .minByOrNull { it.emas }
+            if (miskin != null && miskin.emas < kubu.emas) {
+                kirimEmas(kubu, miskin, 5_000L)
+            }
+        }
+        val p = kubu.pasukan
+        if (p != null && !p.musnah) {
+            val tuan = daftarSekutu(kubu).firstOrNull {
+                it.kerajaan.diserang &&
+                    hypot(p.x - it.kerajaan.x, p.y - it.kerajaan.y) <
+                    JARAK_MASUK
+            }
+            if (tuan != null) masukKerajaanSekutu(kubu, tuan)
+        }
+    }
+
     /** Pasukan tanpa kerajaan: bertarung bebas sampai akhir. */
     private fun aiLiar(p: PasukanLapangan) {
         if (p.bertarung || p.kabur) return
         val mangsa = kubus
             .filter { it !== p.kubu }
             .mapNotNull { it.pasukan }
-            .filter { !it.musnah && it.kolam < p.kolam }
+            .filter {
+                !it.musnah && it.kolam < p.kolam &&
+                    !beraliansi(it.kubu, p.kubu)
+            }
             .minByOrNull { hypot(it.x - p.x, it.y - p.y) }
         if (mangsa != null) {
             p.sasaranPasukan = mangsa
@@ -1098,9 +1694,12 @@ class SimDunia {
             hasilPeringkat = kerajaanHidup() + 1
             timerAkhir = 50
         } else if (kubus.all {
-                it === pemain || it.kerajaan.hancur
+                it === pemain || it.kerajaan.hancur ||
+                    beraliansi(pemain, it)
             }
         ) {
+            // Semua kerajaan MUSUH runtuh: kemenangan,
+            // dibagi bersama sekutu yang masih berdiri.
             hasilMenang = true
             hasilPeringkat = 1
             timerAkhir = 50
