@@ -151,6 +151,13 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.3 (RISE-WARS-V5.3, klarifikasi pengguna):
+ * ikon latih BUKAN melayang di luar — tombol
+ * 🎖️ Latih Pasukan ada DI DALAM Menu Kerajaan;
+ * menekannya menutup menu kerajaan dan membuka
+ * menu latihnya sendiri yang terpisah (tombolnya
+ * juga menampilkan sisa antrean ⏳).
+ *
  * v5.2 (RISE-WARS-V5.2, perbaikan pengguna):
  * (1) BUG pasukan tak terender DIPERBAIKI: pasukan
  * hasil MUAT ULANG yang dibuat ulang oleh muatDari

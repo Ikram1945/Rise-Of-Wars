@@ -38,7 +38,7 @@ class BattleActivity : AndroidApplication() {
     private lateinit var panelKerajaan: View
     private lateinit var panelLatih: View
     private lateinit var panelMenuKerajaan: View
-    private lateinit var btnLatih: Button
+    private lateinit var btnLatihDiMenu: Button
     private lateinit var tvLatihJudul: TextView
     private lateinit var tvLatihInfo: TextView
     private lateinit var tvBrankasInfo: TextView
@@ -131,15 +131,19 @@ class BattleActivity : AndroidApplication() {
                 // kerajaan (ketuk kastil di peta).
                 bukaMenuKerajaan()
             }
-        btnLatih.setOnClickListener {
-            bukaPanelLatih(false)
-        }
         btnKeluar = findViewById(R.id.btnKeluar)
         panelKerajaan = findViewById(R.id.panelKerajaan)
         panelLatih = findViewById(R.id.panelLatih)
         panelMenuKerajaan =
             findViewById(R.id.panelMenuKerajaan)
-        btnLatih = findViewById(R.id.btnLatih)
+        btnLatihDiMenu = findViewById(R.id.btnLatihDiMenu)
+        btnLatihDiMenu.setOnClickListener {
+            // Ikon latih DI DALAM Menu Kerajaan (v5.3):
+            // menutup menu ini, membuka menu latihnya
+            // sendiri yang terpisah.
+            panelMenuKerajaan.visibility = View.GONE
+            bukaPanelLatih(false)
+        }
         findViewById<Button>(R.id.btnMenuKerajaanTutup)
             .setOnClickListener {
                 panelMenuKerajaan.visibility = View.GONE
@@ -346,6 +350,13 @@ class BattleActivity : AndroidApplication() {
     private fun segarkanMenuKerajaan() {
         val sim = game.sim
         val pemainK = sim.pemainKubu()
+        val antreM = sim.antreanLatihPemain()
+        btnLatihDiMenu.text = if (antreM > 0L) {
+            "🎖️ Latih Pasukan • ⏳ " +
+                MesinPerang.formatAngka(antreM)
+        } else {
+            "🎖️ Latih Pasukan"
+        }
         val emas = pemainK.emas
         tvBrankasInfo.text =
             "🪙 Emasmu: " +
@@ -717,8 +728,6 @@ class BattleActivity : AndroidApplication() {
         tvPasukan.text =
             "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}" +
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}"
-        val antre = sim.antreanLatihPemain()
-        btnLatih.text = if (antre > 0L) "⏳" else "🎖️"
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan"
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"
