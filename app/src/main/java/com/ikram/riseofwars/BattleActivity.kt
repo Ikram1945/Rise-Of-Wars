@@ -7,6 +7,8 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.SeekBar
+import kotlin.math.min
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -39,6 +41,16 @@ class BattleActivity : AndroidApplication() {
     private lateinit var panelLatih: View
     private lateinit var panelMenuKerajaan: View
     private lateinit var btnLatihDiMenu: Button
+    private lateinit var btnHospitalDiMenu: Button
+    private lateinit var panelRumahSakit: View
+    private lateinit var tvRsInfo: TextView
+    private lateinit var sbRsJumlah: SeekBar
+    private lateinit var tvRsJumlah: TextView
+    private lateinit var btnRsSembuhkan: Button
+    private lateinit var btnRsUpgrade: Button
+
+    /** Pilihan jumlah sembuh di panel rumah sakit. */
+    private var rsPilihan: Long = 0L
     private lateinit var tvLatihJudul: TextView
     private lateinit var tvLatihInfo: TextView
     private lateinit var tvBrankasInfo: TextView
@@ -143,6 +155,70 @@ class BattleActivity : AndroidApplication() {
             // sendiri yang terpisah.
             panelMenuKerajaan.visibility = View.GONE
             bukaPanelLatih(false)
+        }
+        btnHospitalDiMenu =
+            findViewById(R.id.btnHospitalDiMenu)
+        btnHospitalDiMenu.setOnClickListener {
+            // Tombol hospital DI DALAM Menu Kerajaan
+            // (v5.4): membuka menu rumah sakitnya
+            // sendiri yang terpisah.
+            panelMenuKerajaan.visibility = View.GONE
+            bukaPanelRs()
+        }
+        panelRumahSakit = findViewById(R.id.panelRumahSakit)
+        tvRsInfo = findViewById(R.id.tvRsInfo)
+        sbRsJumlah = findViewById(R.id.sbRsJumlah)
+        tvRsJumlah = findViewById(R.id.tvRsJumlah)
+        btnRsSembuhkan = findViewById(R.id.btnRsSembuhkan)
+        btnRsUpgrade = findViewById(R.id.btnRsUpgrade)
+        findViewById<Button>(R.id.btnRsTutup)
+            .setOnClickListener {
+                panelRumahSakit.visibility = View.GONE
+            }
+        sbRsJumlah.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    sb: SeekBar?, progres: Int,
+                    dariPengguna: Boolean
+                ) {
+                    rsPilihan = progres.toLong()
+                    segarkanLabelRs()
+                }
+
+                override fun onStartTrackingTouch(
+                    sb: SeekBar?
+                ) {
+                }
+
+                override fun onStopTrackingTouch(
+                    sb: SeekBar?
+                ) {
+                }
+            }
+        )
+        btnRsSembuhkan.setOnClickListener {
+            val gagal = game.sim.pemainSembuhkan(rsPilihan)
+            if (gagal != null) {
+                kabarToast(gagal)
+            } else {
+                kabarToast(
+                    "💉 ${MesinPerang.formatAngka(rsPilihan)} " +
+                        "prajurit sembuh ke garnisun!"
+                )
+            }
+            segarkanPanelRs(true)
+        }
+        btnRsUpgrade.setOnClickListener {
+            val gagal = game.sim.pemainUpgradeRumahSakit()
+            if (gagal != null) {
+                kabarToast(gagal)
+            } else {
+                kabarToast(
+                    "🏥 Rumah sakit naik ke Lv " +
+                        "${game.sim.pemainKubu().kerajaan.levelRumahSakit}!"
+                )
+            }
+            segarkanPanelRs(true)
         }
         findViewById<Button>(R.id.btnMenuKerajaanTutup)
             .setOnClickListener {
@@ -341,6 +417,7 @@ class BattleActivity : AndroidApplication() {
         }
         tutupPanel()
         panelLatih.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelMenuKerajaan.visibility = View.VISIBLE
@@ -356,6 +433,13 @@ class BattleActivity : AndroidApplication() {
                 MesinPerang.formatAngka(antreM)
         } else {
             "🎖️ Latih Pasukan"
+        }
+        val sakitM = pemainK.pasukanSakit
+        btnHospitalDiMenu.text = if (sakitM > 0L) {
+            "🏥 Rumah Sakit • 🩹 " +
+                MesinPerang.formatAngka(sakitM)
+        } else {
+            "🏥 Rumah Sakit"
         }
         val emas = pemainK.emas
         tvBrankasInfo.text =
@@ -385,6 +469,85 @@ class BattleActivity : AndroidApplication() {
         }
     }
 
+    /** Menu RUMAH SAKIT (v5.4): panel terpisah dari
+     *  tombol 🏥 di dalam Menu Kerajaan. */
+    private fun bukaPanelRs() {
+        if (sudahSelesai) return
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            kabarToast("Kerajaanmu sudah hancur")
+            return
+        }
+        tutupPanel()
+        panelLatih.visibility = View.GONE
+        panelTambang.visibility = View.GONE
+        menuTambangIndeks = -1
+        panelRumahSakit.visibility = View.VISIBLE
+        segarkanPanelRs(true)
+    }
+
+    private fun segarkanPanelRs(aturUlangSeek: Boolean) {
+        val sim = game.sim
+        val pemainK = sim.pemainKubu()
+        if (pemainK.kerajaan.hancur) {
+            panelRumahSakit.visibility = View.GONE
+            return
+        }
+        val sakit = pemainK.pasukanSakit
+        val kapasitas = sim.kapasitasRumahSakit(pemainK)
+        tvRsInfo.text =
+            "🏥 Lv " +
+                "${pemainK.kerajaan.levelRumahSakit} • " +
+                "🩹 Pasien: " +
+                MesinPerang.formatAngka(sakit) +
+                " / " +
+                MesinPerang.formatAngka(kapasitas) +
+                "\n🪙 Emasmu: " +
+                MesinPerang.formatAngka(pemainK.emas) +
+                " • Sembuh: 1 emas per 2 prajurit, instan"
+        // SeekBar: maksimum = pasien yang ada; pilihan
+        // awal = semua. Saat refresh berkala JANGAN
+        // menggeser pilihan pengguna, cukup batasi
+        // bila pasiennya berkurang.
+        val maksSeek = min(sakit, Int.MAX_VALUE.toLong())
+            .toInt()
+        sbRsJumlah.max = maksSeek
+        if (aturUlangSeek) {
+            rsPilihan = sakit
+            sbRsJumlah.progress = maksSeek
+        } else if (rsPilihan > sakit) {
+            rsPilihan = sakit
+            sbRsJumlah.progress = maksSeek
+        }
+        val biayaU = sim.biayaUpgradeRumahSakit(pemainK)
+        if (biayaU != null) {
+            btnRsUpgrade.text =
+                "⬆️ Upgrade RS (🪙 " +
+                    MesinPerang.formatAngka(biayaU) + ")"
+            btnRsUpgrade.isEnabled = pemainK.emas >= biayaU
+        } else {
+            btnRsUpgrade.text =
+                "🏥 RS MAKS (Lv " +
+                    "${SimDunia.RS_MAKS_LEVEL})"
+            btnRsUpgrade.isEnabled = false
+        }
+        segarkanLabelRs()
+    }
+
+    private fun segarkanLabelRs() {
+        val sim = game.sim
+        val biaya = sim.biayaSembuh(rsPilihan)
+        tvRsJumlah.text =
+            "Sembuhkan: " +
+                MesinPerang.formatAngka(rsPilihan) +
+                " prajurit"
+        btnRsSembuhkan.text =
+            "💉 Sembuhkan (🪙 " +
+                MesinPerang.formatAngka(biaya) + ")"
+        btnRsSembuhkan.isEnabled = rsPilihan > 0L &&
+            sim.pemainKubu().emas >= biaya
+    }
+
     private fun bukaPanelLatih(instan: Boolean) {
         val sim = game.sim
         if (sim.pemainKubu().kerajaan.hancur) {
@@ -397,6 +560,7 @@ class BattleActivity : AndroidApplication() {
         tutupPanel()
         panelTambang.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
         menuTambangIndeks = -1
         panelLatih.visibility = View.VISIBLE
         segarkanPanelLatih()
@@ -500,6 +664,7 @@ class BattleActivity : AndroidApplication() {
         tutupPanel()
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
         panelTambang.visibility = View.VISIBLE
         segarkanPanelTambang()
     }
@@ -797,6 +962,9 @@ class BattleActivity : AndroidApplication() {
         if (panelMenuKerajaan.visibility == View.VISIBLE) {
             segarkanMenuKerajaan()
         }
+        if (panelRumahSakit.visibility == View.VISIBLE) {
+            segarkanPanelRs(false)
+        }
         if (panelLatih.visibility == View.VISIBLE) {
             segarkanPanelLatih()
         }
@@ -936,6 +1104,7 @@ class BattleActivity : AndroidApplication() {
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
@@ -953,6 +1122,7 @@ class BattleActivity : AndroidApplication() {
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE

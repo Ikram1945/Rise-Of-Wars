@@ -151,6 +151,20 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.4 (RISE-WARS-V5.4, fitur pengguna): RUMAH
+ * SAKIT untuk player & bot — korban pertempuran
+ * lapangan masuk RS semua, korban pengepungan
+ * kastil separuh (separuh mati); RS Lv 1 tampung
+ * 100 rb (penuh = korban berikutnya mati);
+ * sembuh INSTAN 1 emas per 2 prajurit ke
+ * garnisun; kapasitas ×2 per level (maks Lv 5,
+ * biaya upgrade = kapasitas berikut / 2); menu
+ * RS terpisah dibuka dari tombol 🏥 DI DALAM
+ * Menu Kerajaan (di bawah tombol latih), dengan
+ * SeekBar jumlah sembuh + info pasien/biaya;
+ * bot menyembuhkan & meng-upgrade RS sendiri;
+ * RS ikut tersimpan; kastil roboh = pasien gugur.
+ *
  * v5.3 (RISE-WARS-V5.3, klarifikasi pengguna):
  * ikon latih BUKAN melayang di luar — tombol
  * 🎖️ Latih Pasukan ada DI DALAM Menu Kerajaan;
@@ -253,6 +267,11 @@ class SimDunia {
          *  maksimum level 5. */
         const val BRANKAS_AWAL = 20_000L
         const val BRANKAS_MAKS_LEVEL = 5
+
+        /** Kapasitas rumah sakit level 1 (v5.4,
+         *  perintah pengguna) & level maksimumnya. */
+        const val RS_AWAL = 100_000L
+        const val RS_MAKS_LEVEL = 5
         const val JARAK_TEMPUR = 128f
         const val JANGKAUAN_KERAJAAN = 300f
         const val JARAK_MASUK = 260f
@@ -369,6 +388,9 @@ class SimDunia {
 
         /** Level brankas kerajaan ini (v5). */
         var levelBrankas: Int = 1
+
+        /** Level rumah sakit kerajaan ini (v5.4). */
+        var levelRumahSakit: Int = 1
         var hancur: Boolean = false
         var diserang: Boolean = false
 
@@ -535,6 +557,15 @@ class SimDunia {
         /** Kontingennku yang sedang menetap di kerajaan
          *  sekutu (null = tidak ada). */
         var kontingen: KontingenTamu? = null
+
+        /** Prajurit terluka yang dirawat di RUMAH
+         *  SAKIT kubu ini (v5.4): korban pertempuran
+         *  lapangan masuk sini (pengepungan kastil:
+         *  separuh), menunggu disembuhkan ke garnisun
+         *  dengan emas — lebih murah dari melatih
+         *  baru dan instan. Rumah sakit PENUH =
+         *  korban berikutnya benar-benar mati. */
+        var pasukanSakit: Long = 0L
 
         /** Tik terakhir kubu ini membentuk rally. */
         var tikRallyTerakhir: Long = -100_000L
@@ -1062,6 +1093,134 @@ class SimDunia {
         }
     }
 
+    // ===== Rumah Sakit (v5.4, fitur pengguna) =====
+    // Korban pertempuran LAPANGAN (di luar kerajaan)
+    // tidak langsung mati: mereka masuk rumah sakit
+    // dan bisa disembuhkan ke garnisun dengan emas —
+    // lebih murah dari melatih prajurit baru dan
+    // INSTAN. Korban saat MENYERANG kerajaan:
+    // separuhnya pasti mati, separuhnya ke rumah
+    // sakit. Kapasitas Lv 1 = 100 rb; rumah sakit
+    // penuh = korban berikutnya mati semua. Level
+    // bisa di-upgrade (kapasitas ×2 per level).
+
+    fun kapasitasRumahSakit(kubu: Kubu): Long {
+        var k = RS_AWAL
+        repeat(kubu.kerajaan.levelRumahSakit - 1) {
+            k *= 2L
+        }
+        return k
+    }
+
+    /** Biaya upgrade rumah sakit; null = maks. */
+    fun biayaUpgradeRumahSakit(kubu: Kubu): Long? {
+        val lvl = kubu.kerajaan.levelRumahSakit
+        if (lvl >= RS_MAKS_LEVEL) return null
+        var next = RS_AWAL
+        repeat(lvl) { next *= 2L }
+        return next / 2L
+    }
+
+    fun upgradeRumahSakit(kubu: Kubu): Boolean {
+        val biaya = biayaUpgradeRumahSakit(kubu)
+            ?: return false
+        if (kubu.emas < biaya) return false
+        kubu.emas -= biaya
+        kubu.kerajaan.levelRumahSakit++
+        return true
+    }
+
+    /** Upgrade rumah sakit pemain; gagal atau null. */
+    fun pemainUpgradeRumahSakit(): String? {
+        val pemain = pemainKubu()
+        val biaya = biayaUpgradeRumahSakit(pemain)
+            ?: return "Rumah sakitmu sudah level maksimum"
+        if (pemain.emas < biaya) {
+            return "Emasmu kurang (butuh 🪙 " +
+                MesinPerang.formatAngka(biaya) + ")"
+        }
+        return if (upgradeRumahSakit(pemain)) {
+            null
+        } else {
+            "Upgrade rumah sakit gagal"
+        }
+    }
+
+    /** Biaya menyembuhkan [jumlah] prajurit:
+     *  1 emas per 2 prajurit (lebih murah dari
+     *  latih biasa 1/prajurit, dan instan). */
+    fun biayaSembuh(jumlah: Long): Long =
+        (jumlah + 1L) / 2L
+
+    /**
+     * Sembuhkan sampai [jumlah] prajurit kubu dari
+     * rumah sakitnya ke garnisun — instan, berbayar
+     * emas. Mengembalikan jumlah yang BENAR-BENAR
+     * sembuh (dibatasi isi rumah sakit & emas).
+     */
+    fun sembuhkan(kubu: Kubu, jumlah: Long): Long {
+        if (kubu.kerajaan.hancur) return 0L
+        var bisa = min(jumlah, kubu.pasukanSakit)
+        if (bisa <= 0L) return 0L
+        if (kubu.emas < biayaSembuh(bisa)) {
+            bisa = min(bisa, kubu.emas * 2L)
+        }
+        if (bisa <= 0L) return 0L
+        kubu.emas -= biayaSembuh(bisa)
+        kubu.pasukanSakit -= bisa
+        kubu.kerajaan.garnisun += bisa
+        return bisa
+    }
+
+    /** Sembuhkan untuk pemain; teks gagal atau null. */
+    fun pemainSembuhkan(jumlah: Long): String? {
+        val pemain = pemainKubu()
+        if (pemain.pasukanSakit <= 0L) {
+            return "Tidak ada prajurit di rumah sakitmu"
+        }
+        val sembuh = sembuhkan(pemain, jumlah)
+        if (sembuh <= 0L) {
+            return "Emasmu tidak cukup untuk menyembuhkan"
+        }
+        return null
+    }
+
+    /**
+     * Catat kerugian tempur [jumlah] milik [kubu]:
+     * bagian yang masuk rumah sakit (lapangan:
+     * semua; pengepungan kastil: separuh) ditampung
+     * sampai kapasitasnya — sisanya mati. Pool asal
+     * tetap dikurangi penuh oleh pemanggil; rumah
+     * sakit adalah cadangan yang bisa disembuhkan.
+     */
+    private fun catatKerugian(
+        kubu: Kubu, jumlah: Long, pengepungan: Boolean
+    ) {
+        if (jumlah <= 0L || kubu.kerajaan.hancur) return
+        val keRs = if (pengepungan) jumlah / 2L else jumlah
+        if (keRs <= 0L) return
+        val ruang = kapasitasRumahSakit(kubu) -
+            kubu.pasukanSakit
+        if (ruang <= 0L) return
+        kubu.pasukanSakit += min(keRs, ruang)
+    }
+
+    /** Apakah pasukan ini sedang bertempur dalam
+     *  konteks pengepungan kastil musuh? */
+    private fun konteksPengepungan(
+        p: PasukanLapangan
+    ): Boolean {
+        if (p.sasaranKerajaan != null) return true
+        return kubus.any { lain ->
+            lain !== p.kubu && !lain.kerajaan.hancur &&
+                !beraliansi(lain, p.kubu) &&
+                hypot(
+                    lain.kerajaan.x - p.x,
+                    lain.kerajaan.y - p.y
+                ) <= JANGKAUAN_KERAJAAN + 60f
+        }
+    }
+
     // ===== Simpan & Muat Ulang (v5.1) =====
     // Seluruh keadaan pertempuran ditulis sebagai
     // teks baris per baris (rujukan antarobjek menjadi
@@ -1092,6 +1251,7 @@ class SimDunia {
                 .append(kubu.tikLatihInstanTerakhir)
                 .append('|')
                 .append(kubu.tikTambangTerakhir)
+                .append('|').append(kubu.pasukanSakit)
                 .append('\n')
             val k = kubu.kerajaan
             sb.append("KERAJAAN|").append(kubu.indeks)
@@ -1102,6 +1262,7 @@ class SimDunia {
                 .append('|').append(k.antreanLatih)
                 .append('|').append(k.akumLatih)
                 .append('|').append(k.levelBrankas)
+                .append('|').append(k.levelRumahSakit)
                 .append('\n')
             for (g in k.tamu) {
                 sb.append("TAMU|").append(kubu.indeks)
@@ -1238,6 +1399,8 @@ class SimDunia {
                             f[6].toLong()
                         kubu.tikTambangTerakhir =
                             f[7].toLong()
+                        kubu.pasukanSakit =
+                            f.getOrNull(8)?.toLong() ?: 0L
                     }
                     "KERAJAAN" -> {
                         val k = kubus[f[1].toInt()].kerajaan
@@ -1247,6 +1410,8 @@ class SimDunia {
                         k.antreanLatih = f[5].toLong()
                         k.akumLatih = f[6].toFloat()
                         k.levelBrankas = f[7].toInt()
+                        k.levelRumahSakit =
+                            f.getOrNull(8)?.toInt() ?: 1
                         k.tamu.clear()
                     }
                     "TAMU" -> dataTamu.add(f)
@@ -2887,7 +3052,13 @@ class SimDunia {
         for ((p, d) in deltaPasukan) {
             if (p.musnah) continue
             // Statistik kematian (v5): kerugian nyata.
-            p.kubu.totalMati += min(d, p.kolam)
+            val hilangP = min(d, p.kolam)
+            p.kubu.totalMati += hilangP
+            // Rumah sakit (v5.4): korban lapangan
+            // masuk RS, korban pengepungan separuh.
+            catatKerugian(
+                p.kubu, hilangP, konteksPengepungan(p)
+            )
             p.kolam = max(0L, p.kolam - d)
             if (p.kolam == 0L) {
                 musnahkanPasukan(p, lolos = false)
@@ -2905,7 +3076,9 @@ class SimDunia {
         }
         // Terapkan kerusakan konvoi + rampasan bila hancur.
         for ((kv, d) in deltaKonvoi) {
-            kv.dari.totalMati += min(d, kv.kolam)
+            val hilangKv = min(d, kv.kolam)
+            kv.dari.totalMati += hilangKv
+            catatKerugian(kv.dari, hilangKv, false)
             kv.kolam = max(0L, kv.kolam - d)
             if (kv.kolam == 0L && !kv.musnah) {
                 kv.musnah = true
@@ -2938,7 +3111,9 @@ class SimDunia {
         // Terapkan kerusakan rombongan tambang.
         for ((pt, d) in deltaTambang) {
             if (pt.musnah) continue
-            pt.pemilik.totalMati += min(d, pt.kolam)
+            val hilangPt = min(d, pt.kolam)
+            pt.pemilik.totalMati += hilangPt
+            catatKerugian(pt.pemilik, hilangPt, false)
             pt.kolam = max(0L, pt.kolam - d)
             if (pt.kolam == 0L) {
                 pt.musnah = true
@@ -2968,7 +3143,12 @@ class SimDunia {
         }
         // Terapkan kerusakan rally.
         for ((r, d) in deltaRally) {
-            r.pembentuk.totalMati += min(d, r.kolam)
+            val hilangR = min(d, r.kolam)
+            r.pembentuk.totalMati += hilangR
+            catatKerugian(
+                r.pembentuk, hilangR,
+                r.targetKerajaan != null
+            )
             r.kolam = max(0L, r.kolam - d)
             if (r.kolam == 0L && rallies.contains(r)) {
                 rallies.remove(r)
@@ -3011,11 +3191,13 @@ class SimDunia {
             // Statistik kematian (v5): kontingen yang
             // gugur dihitung sebagai kematian pemiliknya.
             g.pemilik.totalMati += hilang
+            catatKerugian(g.pemilik, hilang, true)
             g.kolam = max(0L, g.kolam - bagian)
             terpakai += bagian
         }
         val hilangGarnisun = min(d - terpakai, k.garnisun)
         k.kubu.totalMati += hilangGarnisun
+        catatKerugian(k.kubu, hilangGarnisun, true)
         k.garnisun = max(0L, k.garnisun - (d - terpakai))
         val itT = k.tamu.iterator()
         while (itT.hasNext()) {
@@ -3098,6 +3280,9 @@ class SimDunia {
     private fun hancurkanKerajaan(k: Kerajaan) {
         k.hancur = true
         k.hp = 0L
+        // Rumah sakit ikut runtuh (v5.4): pasiennya
+        // gugur bersama kerajaan.
+        k.kubu.pasukanSakit = 0L
         val tertinggal = k.garnisun
         k.garnisun = 0L
         k.antreanLatih = 0L
@@ -3269,6 +3454,29 @@ class SimDunia {
                     kubu.tikLatihInstanTerakhir = tick
                 }
             }
+            // Rumah sakit bot (v5.4): sembuhkan yang
+            // terluka selama kas di atas cadangan, dan
+            // upgrade bila rumah sakit hampir penuh.
+            if (kubu.pasukanSakit > 0L &&
+                kubu.emas > 5_000L
+            ) {
+                sembuhkan(
+                    kubu,
+                    min(
+                        kubu.pasukanSakit,
+                        (kubu.emas - 5_000L) * 2L
+                    )
+                )
+            }
+            val biayaRs = biayaUpgradeRumahSakit(kubu)
+            if (biayaRs != null &&
+                kubu.pasukanSakit >=
+                kapasitasRumahSakit(kubu) * 9L / 10L &&
+                kubu.emas - biayaRs >= 10_000L
+            ) {
+                upgradeRumahSakit(kubu)
+            }
+
             // Upgrade BRANKAS bot (v5): bila emas yang
             // terekspos melebihi perlindungan dan masih
             // ada sisa cadangan menurut gaya mainnya.
