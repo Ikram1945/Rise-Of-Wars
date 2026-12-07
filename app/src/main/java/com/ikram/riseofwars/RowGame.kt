@@ -636,10 +636,27 @@ class RowGame : ApplicationAdapter() {
                         max(0f, pr.matiSisa / 80f)
                     } else 1f
                 )
-                renderer.circle(
-                    wx + cosA * geser, wy + sinA * geser,
-                    u * (1f - 0.25f * pr.jatuhProg), 9
-                )
+                val rJatuh = u * (1f - 0.25f * pr.jatuhProg)
+                if (p.berkuda) {
+                    // Bangkai kuda: dua lingkaran
+                    // memanjang searah hadap (v5.6).
+                    renderer.circle(
+                        wx + cosA * (geser - 5f),
+                        wy + sinA * (geser - 5f),
+                        rJatuh, 9
+                    )
+                    renderer.circle(
+                        wx + cosA * (geser + 5f),
+                        wy + sinA * (geser + 5f),
+                        rJatuh, 9
+                    )
+                } else {
+                    renderer.circle(
+                        wx + cosA * geser,
+                        wy + sinA * geser,
+                        rJatuh, 9
+                    )
+                }
                 continue
             }
             if (p.berkuda) {
@@ -650,17 +667,38 @@ class RowGame : ApplicationAdapter() {
                 // penunggang berwarna kubu di atasnya;
                 // animasi derap & tusukan penunggang
                 // meniru infantri.
-                val derap = if (p.bergerak) {
-                    sin(sim.tick * 0.6f + pr.fase * 2.1f) *
-                        2.0f
+                // Gerak hidup kavaleri (v5.6): di
+                // v5.5 amplitudonya kekecilan (badan
+                // ±0,8px, kaki diam saat bertarung)
+                // sehingga sosoknya terlihat KAKU.
+                // Kini: derap bergoyang besar saat
+                // bergerak; saat bertarung diam pun
+                // kaki menghentak gelisah.
+                val gelombangT = if (p.bertarung) {
+                    sin(sim.tick * 0.55f + pr.fase * 2.3f)
                 } else {
                     0f
                 }
-                val by = wy + derap * 0.4f
+                val derap = if (p.bergerak) {
+                    sin(sim.tick * 0.85f + pr.fase * 2.1f)
+                } else {
+                    0f
+                }
+                val gelisah = if (p.bertarung &&
+                    !p.bergerak
+                ) {
+                    sin(sim.tick * 0.4f + pr.fase * 3.3f)
+                } else {
+                    0f
+                }
+                val by = wy + derap * 2.0f +
+                    gelisah * 0.5f
                 // Kaki: empat lingkaran kecil gelap di
-                // bawah badan, bergeser bergantian.
+                // bawah badan, berayun bergantian —
+                // pasangan depan & belakang berlawanan.
                 renderer.color = gelap
-                val geserKaki = derap * 1.6f
+                val geserKaki = derap * 5.2f +
+                    gelisah * 1.8f
                 renderer.circle(
                     wx + cosA * 6f - sinA * 3.5f +
                         cosA * geserKaki,
@@ -673,40 +711,61 @@ class RowGame : ApplicationAdapter() {
                 )
                 renderer.circle(
                     wx - cosA * 6f - sinA * 3.5f -
-                        cosA * geserKaki,
+                        cosA * geserKaki * 0.8f,
                     by + 7.5f, 2.4f, 6
                 )
                 renderer.circle(
                     wx - cosA * 6f + sinA * 3.5f +
-                        cosA * geserKaki,
+                        cosA * geserKaki * 0.8f,
                     by + 7.5f, 2.4f, 6
                 )
-                // Badan kuda (gelap) memanjang.
+                // Badan kuda (gelap) memanjang,
+                // bergoyang depan-belakang mengikuti
+                // derap (pitch): ujung depan turun
+                // saat ujung belakang naik.
+                val goyang = derap * 1.3f
                 renderer.circle(
-                    wx - cosA * 6.5f, by - sinA * 6.5f,
+                    wx - cosA * 6.5f,
+                    by - sinA * 6.5f + goyang,
                     7.5f, 9
                 )
                 renderer.circle(wx, by, 8.5f, 10)
                 renderer.circle(
-                    wx + cosA * 6.5f, by + sinA * 6.5f,
+                    wx + cosA * 6.5f,
+                    by + sinA * 6.5f - goyang,
                     7.5f, 9
                 )
-                // Ekor & kepala kuda.
+                // Ekor berkibar menyamping; kepala
+                // mengangguk mengikuti derap dan
+                // menoleh gelisah saat bertarung.
+                val kibar = sin(
+                    sim.tick * 0.5f + pr.fase * 2.9f
+                ) * 2.0f
                 renderer.circle(
-                    wx - cosA * 12.5f,
-                    by - sinA * 12.5f + 2.5f, 3f, 6
+                    wx - cosA * 12.5f - sinA * kibar,
+                    by - sinA * 12.5f + cosA * kibar +
+                        2.5f,
+                    3f, 6
                 )
+                val angguk = derap * 1.6f +
+                    gelisah * 1.2f
                 renderer.circle(
                     wx + cosA * 13f,
-                    by + sinA * 13f - 3.5f, 4.2f, 7
+                    by + sinA * 13f - 3.5f + angguk,
+                    4.2f, 7
                 )
                 renderer.circle(
                     wx + cosA * 16.5f,
-                    by + sinA * 16.5f - 2f, 2.6f, 6
+                    by + sinA * 16.5f - 2f + angguk * 1.2f,
+                    2.6f, 6
                 )
                 // Penunggang: badan warna kubu +
-                // kepala, mencondong saat menusuk.
-                val condong = if (percik) 2.5f else 0f
+                // kepala; mencondong mengikuti
+                // gelombang tusukan (bukan cuma
+                // sekejap saat percik) dan ikut
+                // bergoyang saat berderap.
+                val condong = max(0f, gelombangT) * 4.5f +
+                    derap * 1.2f
                 renderer.color = warna
                 renderer.circle(
                     wx + cosA * condong,
@@ -887,14 +946,14 @@ class RowGame : ApplicationAdapter() {
             renderer.circle(seretDuniaX, seretDuniaY, 12f, 16)
         }
         // Tombak baris depan (detail dekat saja).
+        // Kavaleri IKUT digambar sejak v5.6: tombak
+        // penunggang lebih panjang & lebih tinggi.
         if (kamera.zoom < 0.95f) {
             renderer.color = Color.valueOf("#D7CCC8")
             val semua = mutableListOf<SimDunia.PasukanLapangan>()
             for (kubu in sim.kubus) {
-                kubu.pasukan?.let { semua.add(it) }
+                semua.addAll(kubu.semuaPasukan())
             }
-            // (Kavaleri tanpa tombak: sosok kudanya
-            // sudah khas.)
             for (p in semua) {
                 val cosA = cos(p.arah)
                 val sinA = sin(p.arah)
@@ -902,12 +961,21 @@ class RowGame : ApplicationAdapter() {
                     if (pr.keadaan != SimDunia.HIDUP) continue
                     val wx = p.x + (-sinA) * pr.ox + cosA * pr.oy
                     val wy = p.y + cosA * pr.ox + sinA * pr.oy
-                    renderer.line(
-                        wx + cosA * 6f - sinA * 5f,
-                        wy + sinA * 6f + cosA * 5f,
-                        wx + cosA * 21f - sinA * 5f,
-                        wy + sinA * 21f + cosA * 5f
-                    )
+                    if (p.berkuda) {
+                        renderer.line(
+                            wx + cosA * 8f - sinA * 5f,
+                            wy + sinA * 8f + cosA * 5f - 9f,
+                            wx + cosA * 31f - sinA * 5f,
+                            wy + sinA * 31f + cosA * 5f - 9f
+                        )
+                    } else {
+                        renderer.line(
+                            wx + cosA * 6f - sinA * 5f,
+                            wy + sinA * 6f + cosA * 5f,
+                            wx + cosA * 21f - sinA * 5f,
+                            wy + sinA * 21f + cosA * 5f
+                        )
+                    }
                 }
             }
         }

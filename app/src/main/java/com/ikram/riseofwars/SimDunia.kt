@@ -151,6 +151,22 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.6 (RISE-WARS-V5.6, laporan pemain): BOT
+ * KINI BENAR-BENAR MENGELUARKAN KAVALERI —
+ * di v5.5 sasaran latih kuda bot hanya 1/3
+ * GARNISUN infantri (runtuh ke nol begitu
+ * infantri keluar bertarung) dan ambang
+ * keluarnya 25–60 rb, jadi tak pernah tercapai;
+ * kini sasaran dari kekuatan infantri total &
+ * ambang 8/12/20 rb menurut gaya. ANIMASI
+ * KAVALERI dihidupkan: formasi kuda lebih
+ * lebar (slot ×1,3/×1,5), derap bergoyang
+ * dengan kepala mengangguk & ekor berkibar,
+ * saat bertarung kaki menghentak gelisah dan
+ * penunggang menusuk dengan tombak (tombak
+ * kavaleri kini digambar juga), bangkai kuda
+ * memanjang.
+ *
  * v5.5.1 (RISE-WARS-V5.5.1, perbaikan): SEMUA
  * label info (benteng/pasukan/rally/dll) kosong
  * di HP — buatLabel() di BattleActivity masih
@@ -856,14 +872,31 @@ class SimDunia {
      *  slot formasi (dipakai deploy & muat ulang —
      *  pasukan yang daftarnya kosong TIDAK akan
      *  tergambar di peta walau hidup & bertarung). */
+    /** Slot formasi satu prajurit visual: BERKUDA
+     *  memakai jarak lebih lebar (v5.6) — sosok
+     *  kudanya ±29px panjang; di jarak infantri
+     *  (26px) mereka bertumpuk jadi satu gumpalan
+     *  yang terlihat diam. */
+    private fun slotUntuk(
+        berkuda: Boolean, i: Int
+    ): Pair<Float, Float> {
+        val (lx, ly) = slotLokal[i]
+        return if (berkuda) {
+            (lx * 1.3f) to (ly * 1.5f)
+        } else {
+            lx to ly
+        }
+    }
+
     private fun isiPrajuritVisual(p: PasukanLapangan) {
-        slotLokal.forEachIndexed { i, (lx, ly) ->
+        slotLokal.forEachIndexed { i, _ ->
+            val (sx, sy) = slotUntuk(p.berkuda, i)
             p.prajurit.add(
                 PrajuritKecil(
                     i,
-                    lx + (Random.nextFloat() - 0.5f) * 5f,
-                    ly + (Random.nextFloat() - 0.5f) * 5f,
-                    lx, ly,
+                    sx + (Random.nextFloat() - 0.5f) * 5f,
+                    sy + (Random.nextFloat() - 0.5f) * 5f,
+                    sx, sy,
                     Random.nextFloat() * 6.28f
                 )
             )
@@ -3958,16 +3991,25 @@ class SimDunia {
             }
             // Ekonomi bot (v3): latih pasukan bila antrean
             // kosong dan emas lebih dari cukup. Bot juga
-            // melatih BERKUDA (v5.5) bila garnisun kudanya
-            // tertinggal dari infantri.
+            // melatih BERKUDA (v5.5) — sasarannya
+            // dihitung dari kekuatan infantri TOTAL
+            // (garnisun + pasukan yang sedang di
+            // lapangan). Di v5.5 sasarannya hanya dari
+            // garnisun, jadi begitu infantri bot keluar
+            // bertarung sasarannya runtuh ke nol dan
+            // latih kuda berhenti selamanya — bot tak
+            // pernah mengeluarkan kavaleri (laporan
+            // pemain, diperbaiki v5.6).
             val mampuLatih = kubu.emas - 5_000L
             if (mampuLatih >= 5_000L) {
+                val kekuatanInf = k.garnisun +
+                    (kubu.pasukan?.kolam ?: 0L)
                 if (k.antreanLatihKuda <= 0L &&
-                    k.garnisunKuda < k.garnisun / 3L
+                    k.garnisunKuda < kekuatanInf / 3L
                 ) {
                     pesanLatih(
                         kubu,
-                        min(7_500L, mampuLatih / 2L),
+                        min(10_000L, mampuLatih / 2L),
                         berkuda = true
                     )
                 } else if (k.antreanLatih <= 0L) {
@@ -4017,12 +4059,17 @@ class SimDunia {
             }
             // Deploy BERKUDA bot (v5.5): garnisun kuda
             // cukup & kerajaan aman -> kavaleri keluar
-            // mendampingi infantri.
+            // mendampingi infantri. Ambang DITURUNKAN
+            // di v5.6: angka lama (25–60 rb) tak pernah
+            // tercapai karena sasaran latih kuda bot
+            // maksimal ±1/3 garnisun infantri yang
+            // hover di 12–28 rb — ambang kini di bawah
+            // sasaran itu supaya benar-benar keluar.
             if (kubu.pasukanKuda == null) {
                 val ambangKuda = when (kubu.gayaMain) {
-                    GAYA_BARBAR -> 25_000L
-                    GAYA_BERTAHAN -> 60_000L
-                    else -> 40_000L
+                    GAYA_BARBAR -> 8_000L
+                    GAYA_BERTAHAN -> 20_000L
+                    else -> 12_000L
                 }
                 if (k.garnisunKuda >= ambangKuda &&
                     penyerangKerajaan.isEmpty()
@@ -4340,8 +4387,9 @@ class SimDunia {
             .sortedBy { it.slot }
         tersisa.forEachIndexed { i, pr ->
             pr.slot = i
-            pr.tx = slotLokal[i].first
-            pr.ty = slotLokal[i].second
+            val (sx, sy) = slotUntuk(p.berkuda, i)
+            pr.tx = sx
+            pr.ty = sy
         }
         // Pusatkan blok yang tersisa di titik pasukan
         // (v4.4.1): slot diisi dari baris belakang, jadi
