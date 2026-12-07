@@ -108,7 +108,7 @@ class RowGame : ApplicationAdapter() {
             pemain.pasukan?.y ?: (SimDunia.DUNIA / 2f),
             0f
         )
-        kamera.zoom = 0.85f
+        kamera.zoom = 1.45f
         kamera.update()
         val acak = Random(1917)
         repeat(110) {

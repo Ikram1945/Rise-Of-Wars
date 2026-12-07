@@ -50,6 +50,19 @@ Rise of Kingdoms. Simulasi murni Kotlin, render GPU dengan
   MASUK/KELUAR **kontekstual**: hanya muncul saat
   pasukan dekat kerajaan atau ada yang bisa ditarik.
   Kirim emas hanya ke sekutu, lewat menu kerajaannya.
+- **🎛️ UI ramping & MASUK pasti bekerja (v4.2,
+  RISE-WARS-V4.2):** semua tombol kini **ikon melayang
+  kecil** (46dp) dan info jadi panel mini melayang —
+  peta memenuhi layar dan tampil lebih kecil (zoom
+  awal 1.45). Bug tombol MASUK mati (status
+  `enabled=false` lengket dari layout lama) dibasmi.
+  MASUK sekarang: radius langsung 260, dan dari jauh
+  pasukan **baris masuk sendiri** dengan kecepatan
+  penuh walau sedang diserang. Menu kerajaan bukan
+  lagi dialog Android — **panel melayang ala
+  dalam-game**, lengkap untuk semua kerajaan termasuk
+  kerajaanmu sendiri (Masuk/Keluar/Latih, aliansi,
+  kirim emas/bantuan dengan pilihan jumlah di panel).
 
 ## Struktur
 

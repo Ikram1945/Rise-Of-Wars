@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tombol apung bulat kecil (v4.2): lingkaran gelap
+     tembus pandang berbingkai emas, isi ikon saja. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#D90D1D3D" />
+    <stroke
+        android:width="1.5dp"
+        android:color="#E8C33D" />
+</shape>

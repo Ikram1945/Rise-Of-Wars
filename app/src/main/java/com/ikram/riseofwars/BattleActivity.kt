@@ -36,6 +36,29 @@ class BattleActivity : AndroidApplication() {
     private lateinit var btnMasuk: Button
     private lateinit var btnKeluar: Button
     private lateinit var btnLatih: Button
+    private lateinit var panelKerajaan: View
+    private lateinit var tvMenuJudul: TextView
+    private lateinit var tvMenuStatus: TextView
+    private lateinit var tvMenuInfo: TextView
+    private lateinit var btnMenuA: Button
+    private lateinit var btnMenuB: Button
+    private lateinit var btnMenuC: Button
+    private lateinit var barisJumlah: View
+    private lateinit var btnJumlah1: Button
+    private lateinit var btnJumlah2: Button
+    private lateinit var btnJumlah3: Button
+
+    /** Indeks kubu yang panel menunya sedang terbuka
+     *  (-1 = panel tertutup). */
+    private var menuIndeks: Int = -1
+
+    /** 0 = tanpa pilihan jumlah, 1 = kirim emas,
+     *  2 = kirim bantuan pasukan. */
+    private var menuModeJumlah: Int = 0
+    private var jumlahPilihan: LongArray = longArrayOf()
+    private var aksiMenuA: (() -> Unit)? = null
+    private var aksiMenuB: (() -> Unit)? = null
+    private var aksiMenuC: (() -> Unit)? = null
     private val labelViews = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
     private var sudahSelesai: Boolean = false
@@ -61,6 +84,25 @@ class BattleActivity : AndroidApplication() {
         btnMasuk = findViewById(R.id.btnMasuk)
         btnKeluar = findViewById(R.id.btnKeluar)
         btnLatih = findViewById(R.id.btnLatih)
+        panelKerajaan = findViewById(R.id.panelKerajaan)
+        tvMenuJudul = findViewById(R.id.tvMenuJudul)
+        tvMenuStatus = findViewById(R.id.tvMenuStatus)
+        tvMenuInfo = findViewById(R.id.tvMenuInfo)
+        btnMenuA = findViewById(R.id.btnMenuA)
+        btnMenuB = findViewById(R.id.btnMenuB)
+        btnMenuC = findViewById(R.id.btnMenuC)
+        barisJumlah = findViewById(R.id.barisJumlah)
+        btnJumlah1 = findViewById(R.id.btnJumlah1)
+        btnJumlah2 = findViewById(R.id.btnJumlah2)
+        btnJumlah3 = findViewById(R.id.btnJumlah3)
+        findViewById<Button>(R.id.btnMenuTutup)
+            .setOnClickListener { tutupPanel() }
+        btnMenuA.setOnClickListener { aksiMenuA?.invoke() }
+        btnMenuB.setOnClickListener { aksiMenuB?.invoke() }
+        btnMenuC.setOnClickListener { aksiMenuC?.invoke() }
+        btnJumlah1.setOnClickListener { kirimJumlah(0) }
+        btnJumlah2.setOnClickListener { kirimJumlah(1) }
+        btnJumlah3.setOnClickListener { kirimJumlah(2) }
 
         game = RowGame()
         game.onKesalahan = { t ->
@@ -85,7 +127,7 @@ class BattleActivity : AndroidApplication() {
             runOnUiThread { selesai(menang, peringkat) }
         }
         game.onKetukKerajaan = { indeks ->
-            runOnUiThread { menuKerajaan(indeks) }
+            runOnUiThread { bukaPanelKerajaan(indeks) }
         }
         btnMasuk.setOnClickListener {
             if (!game.sim.perintahMasukPemain() &&
@@ -93,8 +135,8 @@ class BattleActivity : AndroidApplication() {
             ) {
                 Toast.makeText(
                     this,
-                    "Dekati kerajaanmu atau kerajaan " +
-                        "sekutu untuk masuk",
+                    "Tidak ada kerajaan kawan yang " +
+                        "bisa dimasuki",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -214,32 +256,31 @@ class BattleActivity : AndroidApplication() {
             "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}" +
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}"
         val antre = sim.antreanLatihPemain()
-        btnLatih.text =
-            if (antre > 0L) {
-                "⏳ ${MesinPerang.formatAngka(antre)}"
-            } else {
-                "🎖️ LATIH"
-            }
+        btnLatih.text = if (antre > 0L) "⏳" else "🎖️"
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan"
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"
         val kerajaanPemain = sim.pemainKubu().kerajaan
-        // Tombol konteks (v4.1): MASUK/KELUAR hanya
-        // MUNCUL saat relevan — bukan nongkrong terus.
-        // MASUK muncul bila pasukanmu dekat kerajaanmu
-        // atau kerajaan sekutu; KELUAR/TARIK muncul bila
-        // ada garnisun yang bisa dikeluarkan atau
-        // kontingen bantuan yang bisa ditarik pulang.
-        val bisaMasukSendiri = sim.pemainBisaMasuk()
-        val bisaMasukSekutu = sim.pemainBisaMasukSekutu()
+        // Tombol ikon melayang (v4.2): MASUK tampil
+        // selama pasukan lapanganmu ada dan ada
+        // kerajaan kawan yang bisa dituju (menekannya
+        // dari jauh = perintah baris masuk); ikonnya
+        // 🤝 bila tujuan terdekat adalah sekutu.
+        // KELUAR/TARIK tampil bila ada garnisun yang
+        // bisa dikeluarkan atau kontingen yang bisa
+        // ditarik. isEnabled dipaksa true: status
+        // disabled dari layout lama pernah membuat
+        // tombol tampil tapi kliknya mati.
+        val targetMasuk = sim.kerajaanMasukTerdekatPemain()
         btnMasuk.visibility =
-            if (bisaMasukSendiri || bisaMasukSekutu) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+            if (targetMasuk != null) View.VISIBLE else View.GONE
+        btnMasuk.isEnabled = true
         btnMasuk.text =
-            if (bisaMasukSendiri) "🏰 MASUK" else "🤝 MASUK"
+            if (targetMasuk != null && !targetMasuk.kubu.pemain) {
+                "🤝"
+            } else {
+                "🏰"
+            }
         val kontingen = sim.kontingenPemain()
         btnKeluar.visibility =
             if (kontingen != null || sim.pemainBisaKeluar()) {
@@ -247,13 +288,9 @@ class BattleActivity : AndroidApplication() {
             } else {
                 View.GONE
             }
+        btnKeluar.isEnabled = true
         btnKeluar.text =
-            if (kontingen != null) {
-                "↩️ TARIK " +
-                    MesinPerang.formatAngka(kontingen.kolam)
-            } else {
-                "⚔️ KELUAR"
-            }
+            if (kontingen != null) "↩️" else "⚔️"
         // Umpan notifikasi ala RoK (v4): tiga kabar
         // terakhir bertumpuk, bukan satu baris berganti.
         if (sim.nomorPeristiwa != nomorPeristiwaTerakhir) {
@@ -282,6 +319,8 @@ class BattleActivity : AndroidApplication() {
             }
             else -> tvPeringatan.visibility = View.GONE
         }
+        // Panel menu kerajaan yang terbuka ikut hidup.
+        if (menuIndeks >= 0) segarkanPanel()
         // Label-label mengikuti posisi dunia pasukan/kerajaan.
         val posisi = game.posisiLabel()
         if (posisi.size == labelViews.size) {
@@ -333,69 +372,142 @@ class BattleActivity : AndroidApplication() {
         Toast.makeText(this, teks, Toast.LENGTH_SHORT).show()
     }
 
-    /**
-     * Menu kerajaan hasil ketukan di peta (v4): info
-     * lengkap + aksi sesuai hubunganmu dengannya —
-     * minta/terima/tolak aliansi, kirim emas, kirim
-     * bantuan, putus aliansi.
-     */
-    private fun menuKerajaan(indeks: Int) {
+    // ===== Panel menu kerajaan ala dalam-game (v4.2) =====
+    // Menggantikan dialog Android: panel melayang di
+    // layar pertempuran, isinya hidup (disegarkan
+    // bersama UI) dan aksinya mengikuti konteks —
+    // kerajaan sendiri, sekutu, peminta aliansi, musuh.
+
+    private fun bukaPanelKerajaan(indeks: Int) {
         if (sudahSelesai) return
-        val sim = game.sim
-        val target = sim.kubus.getOrNull(indeks) ?: return
-        if (target.pemain) {
-            kabarToast("Ini kerajaanmu sendiri 🏰")
-            return
-        }
-        val k = target.kerajaan
-        if (k.hancur) {
+        val target = game.sim.kubus.getOrNull(indeks) ?: return
+        if (target.kerajaan.hancur) {
             kabarToast("Kerajaan ${target.nama} sudah runtuh")
             return
         }
-        val status = when {
+        menuIndeks = indeks
+        menuModeJumlah = 0
+        panelKerajaan.visibility = View.VISIBLE
+        segarkanPanel()
+    }
+
+    private fun tutupPanel() {
+        menuIndeks = -1
+        menuModeJumlah = 0
+        panelKerajaan.visibility = View.GONE
+    }
+
+    private fun aturTombolMenu(
+        btn: Button, teks: String?, aksi: (() -> Unit)?
+    ): (() -> Unit)? {
+        if (teks == null) {
+            btn.visibility = View.GONE
+            return null
+        }
+        btn.visibility = View.VISIBLE
+        btn.isEnabled = true
+        btn.text = teks
+        return aksi
+    }
+
+    private fun segarkanPanel() {
+        if (menuIndeks < 0) return
+        val sim = game.sim
+        val target = sim.kubus.getOrNull(menuIndeks)
+        if (target == null || target.kerajaan.hancur) {
+            tutupPanel()
+            return
+        }
+        val k = target.kerajaan
+        val indeks = menuIndeks
+        val kontingenDiSini = sim.kontingenPemain()
+            ?.takeIf { it.tuanRumah === k }
+        tvMenuJudul.text = "🏰 ${target.nama}"
+        tvMenuStatus.text = when {
+            target.pemain -> "🏰 KERAJAANMU"
             sim.pemainBeraliansiDengan(indeks) -> "🤝 SEKUTU"
             sim.adaPermintaanDari(indeks) ->
                 "📩 MEMINTA ALIANSI DENGANMU"
             else -> "⚔️ MUSUH"
         }
-        val info = "HP " +
+        var info = "HP " +
             MesinPerang.formatAngka(k.hp) + " • 👥 " +
-            MesinPerang.formatAngka(k.garnisun) + " • 🪙 " +
-            MesinPerang.formatAngka(target.emas) +
+            MesinPerang.formatAngka(k.garnisun + k.tamuTotal()) +
+            "\n🪙 " + MesinPerang.formatAngka(target.emas) +
             " • ⚔️ " +
             MesinPerang.formatAngka(sim.totalKekuatan(target))
-        val pilihan = mutableListOf<String>()
-        val aksi = mutableListOf<() -> Unit>()
+        if (kontingenDiSini != null) {
+            info += "\n🛡️ Bantuanmu di sini: " +
+                MesinPerang.formatAngka(kontingenDiSini.kolam)
+        }
+        tvMenuInfo.text = info
         when {
+            target.pemain -> {
+                aksiMenuA = aturTombolMenu(
+                    btnMenuA, "🏰 Masuk"
+                ) {
+                    if (!sim.perintahMasukPemain()) {
+                        kabarToast(
+                            "Tak ada pasukan lapanganmu " +
+                                "di luar"
+                        )
+                    }
+                }
+                aksiMenuB = if (sim.kontingenPemain() != null) {
+                    aturTombolMenu(btnMenuB, "↩️ Tarik") {
+                        sim.perintahTarikKontingenPemain()
+                    }
+                } else {
+                    aturTombolMenu(btnMenuB, "⚔️ Keluar") {
+                        if (!sim.perintahKeluarPemain()) {
+                            kabarToast("Garnisunmu kosong")
+                        }
+                    }
+                }
+                aksiMenuC = aturTombolMenu(
+                    btnMenuC, "🎖️ Latih"
+                ) { dialogLatih() }
+            }
             sim.adaPermintaanDari(indeks) -> {
-                pilihan += "✅ Terima Aliansi"
-                aksi += {
+                aksiMenuA = aturTombolMenu(
+                    btnMenuA, "✅ Terima"
+                ) {
                     if (sim.pemainTerimaAliansi(indeks)) {
                         kabarToast("🤝 Aliansi terbentuk!")
                     } else {
                         kabarToast(
                             "Gagal — sekutu salah satu " +
-                                "pihak sudah penuh (maks 3)"
+                                "pihak penuh (maks 3)"
                         )
                     }
                 }
-                pilihan += "❌ Tolak Aliansi"
-                aksi += { sim.pemainTolakAliansi(indeks) }
+                aksiMenuB = aturTombolMenu(
+                    btnMenuB, "❌ Tolak"
+                ) { sim.pemainTolakAliansi(indeks) }
+                aksiMenuC = aturTombolMenu(btnMenuC, null, null)
             }
             sim.pemainBeraliansiDengan(indeks) -> {
-                pilihan += "🪙 Kirim Emas…"
-                aksi += { menuKirimEmas(indeks) }
-                pilihan += "⚔️ Kirim Bantuan Pasukan…"
-                aksi += { menuKirimBantuan(indeks) }
-                pilihan += "💔 Putus Aliansi"
-                aksi += {
-                    sim.pemainPutusAliansi(indeks)
-                    kabarToast("💔 Aliansi putus")
+                aksiMenuA = aturTombolMenu(
+                    btnMenuA, "🪙 Emas"
+                ) { menuModeJumlah = 1; segarkanPanel() }
+                aksiMenuB = aturTombolMenu(
+                    btnMenuB, "⚔️ Bantuan"
+                ) { menuModeJumlah = 2; segarkanPanel() }
+                aksiMenuC = if (kontingenDiSini != null) {
+                    aturTombolMenu(btnMenuC, "↩️ Tarik") {
+                        sim.perintahTarikKontingenPemain()
+                    }
+                } else {
+                    aturTombolMenu(btnMenuC, "💔 Putus") {
+                        sim.pemainPutusAliansi(indeks)
+                        kabarToast("💔 Aliansi putus")
+                    }
                 }
             }
             else -> {
-                pilihan += "🤝 Minta Aliansi"
-                aksi += {
+                aksiMenuA = aturTombolMenu(
+                    btnMenuA, "🤝 Aliansi"
+                ) {
                     if (sim.pemainMintaAliansi(indeks)) {
                         kabarToast("🤝 Aliansi terbentuk!")
                     } else {
@@ -405,58 +517,51 @@ class BattleActivity : AndroidApplication() {
                         )
                     }
                 }
+                aksiMenuB = aturTombolMenu(btnMenuB, null, null)
+                aksiMenuC = aturTombolMenu(btnMenuC, null, null)
             }
         }
-        AlertDialog.Builder(this)
-            .setTitle("🏰 ${target.nama} — $status")
-            .setMessage(info)
-            .setItems(pilihan.toTypedArray()) { _, i ->
-                aksi[i]()
+        // Baris pilihan jumlah (kirim emas / bantuan).
+        when (menuModeJumlah) {
+            1 -> {
+                barisJumlah.visibility = View.VISIBLE
+                jumlahPilihan =
+                    longArrayOf(5_000L, 15_000L, 50_000L)
+                btnJumlah1.text = "🪙 5 rb"
+                btnJumlah2.text = "🪙 15 rb"
+                btnJumlah3.text = "🪙 50 rb"
             }
-            .setNegativeButton("Tutup", null)
-            .show()
+            2 -> {
+                barisJumlah.visibility = View.VISIBLE
+                jumlahPilihan =
+                    longArrayOf(5_000L, 10_000L, 25_000L)
+                btnJumlah1.text = "⚔️ 5 rb"
+                btnJumlah2.text = "⚔️ 10 rb"
+                btnJumlah3.text = "⚔️ 25 rb"
+            }
+            else -> barisJumlah.visibility = View.GONE
+        }
     }
 
-    /** Submenu kirim emas: paket + catatan pengawalan. */
-    private fun menuKirimEmas(indeks: Int) {
+    private fun kirimJumlah(pilihan: Int) {
         val sim = game.sim
-        val jumlah = longArrayOf(5_000L, 15_000L, 50_000L)
-        val label = jumlah.map {
-            "🪙 ${MesinPerang.formatAngka(it)} — dikawal " +
-                "3.000 prajurit garnisunmu"
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(
-                "Kirim Emas ke ${sim.kubus[indeks].nama}"
-            )
-            .setItems(label) { _, i ->
-                val gagal =
-                    sim.pemainKirimEmas(indeks, jumlah[i])
-                kabarToast(gagal ?: "🐫 Konvoi emas berangkat!")
+        val jumlah = jumlahPilihan.getOrNull(pilihan) ?: return
+        if (menuIndeks < 0) return
+        val gagal = when (menuModeJumlah) {
+            1 -> sim.pemainKirimEmas(menuIndeks, jumlah)
+            2 -> sim.pemainKirimBantuan(menuIndeks, jumlah)
+            else -> return
+        }
+        kabarToast(
+            gagal ?: if (menuModeJumlah == 1) {
+                "🐫 Konvoi emas berangkat! (dikawal " +
+                    "3.000 prajurit garnisunmu)"
+            } else {
+                "🐫 Rombongan bantuan berangkat!"
             }
-            .setNegativeButton("Batal", null)
-            .show()
-    }
-
-    /** Submenu kirim bantuan pasukan dari garnisunmu. */
-    private fun menuKirimBantuan(indeks: Int) {
-        val sim = game.sim
-        val jumlah = longArrayOf(5_000L, 10_000L, 25_000L)
-        val label = jumlah.map {
-            "⚔️ ${MesinPerang.formatAngka(it)} prajurit " +
-                "dari garnisunmu"
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(
-                "Kirim Bantuan ke ${sim.kubus[indeks].nama}"
-            )
-            .setItems(label) { _, i ->
-                val gagal =
-                    sim.pemainKirimBantuan(indeks, jumlah[i])
-                kabarToast(gagal ?: "🐫 Rombongan bantuan berangkat!")
-            }
-            .setNegativeButton("Batal", null)
-            .show()
+        )
+        menuModeJumlah = 0
+        segarkanPanel()
     }
 
     /**

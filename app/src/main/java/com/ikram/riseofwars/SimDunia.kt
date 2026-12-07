@@ -68,6 +68,19 @@ import kotlin.random.Random
  * bantuan di Rise of Kingdoms. Tombol MASUK/KELUAR
  * di layar kini kontekstual: hanya muncul saat
  * relevan (dekat kerajaan / ada yang bisa ditarik).
+ *
+ * UI & MASUK (RISE-WARS-V4.2, koreksi pengguna):
+ * tombol layar kini IKON melayang kecil; peta tampil
+ * lebih kecil (zoom awal 1.45). Bug MASUK mati
+ * ditemukan: layout lama memberi enabled=false yang
+ * lengket — tombol tampil tapi kliknya tidak
+ * merespons; kini isEnabled dipaksa true. MASUK juga
+ * diperkuat: radius langsung 260, dan dari jauh
+ * pasukan BARIS MASUK sendiri (mauMasuk) dengan
+ * kecepatan penuh walau diserang. Menu kerajaan
+ * bukan lagi dialog Android: panel melayang ala
+ * dalam-game, termasuk untuk kerajaan SENDIRI
+ * (Masuk/Keluar/Latih).
  */
 class SimDunia {
 
@@ -75,7 +88,7 @@ class SimDunia {
         const val DUNIA = 3600f
         const val JARAK_TEMPUR = 128f
         const val JANGKAUAN_KERAJAAN = 300f
-        const val JARAK_MASUK = 175f
+        const val JARAK_MASUK = 260f
         const val HP_KERAJAAN = 500_000L
         // Rekrutmen bebas diperlambat di v3: jalur utama
         // pertumbuhan pasukan sekarang LATIHAN beremas.
@@ -138,6 +151,12 @@ class SimDunia {
         var punyaTarget: Boolean = false
         var sasaranPasukan: PasukanLapangan? = null
         var sasaranKerajaan: Kerajaan? = null
+
+        /** Perintah BARIS MASUK (v4.2): kerajaan kawan yang
+         *  sedang dituju untuk dimasuki — pasukan berjalan
+         *  sendiri ke sana dan masuk begitu tiba, walau
+         *  sedang diserang. */
+        var mauMasuk: Kerajaan? = null
         var arah: Float = 0f
         var momentum: Float = 0f
         var bonusSisa: Int = 0
@@ -369,6 +388,26 @@ class SimDunia {
         val kubu = pemainKubu()
         val p = kubu.pasukan ?: return
         if (p.musnah || kubu.kerajaan.hancur) return
+        // Seret ke kerajaan KAWAN (sendiri/sekutu) =
+        // perintah BARIS MASUK ke sana (v4.2).
+        val kerajaanKawan = kubus
+            .filter {
+                !it.kerajaan.hancur &&
+                    (it === kubu || beraliansi(kubu, it))
+            }
+            .map { it.kerajaan }
+            .minByOrNull { hypot(it.x - x, it.y - y) }
+        if (kerajaanKawan != null &&
+            hypot(kerajaanKawan.x - x, kerajaanKawan.y - y) < 150f
+        ) {
+            p.mauMasuk = kerajaanKawan
+            p.sasaranKerajaan = null
+            p.sasaranPasukan = null
+            p.targetX = kerajaanKawan.x
+            p.targetY = kerajaanKawan.y
+            p.punyaTarget = true
+            return
+        }
         // Seret ke kerajaan musuh = perintah mengepungnya
         // (kerajaan sekutu tak pernah jadi sasaran, v4).
         val kerajaanMusuh = kubus
@@ -381,12 +420,14 @@ class SimDunia {
         if (kerajaanMusuh != null &&
             hypot(kerajaanMusuh.x - x, kerajaanMusuh.y - y) < 150f
         ) {
+            p.mauMasuk = null
             p.sasaranKerajaan = kerajaanMusuh
             p.sasaranPasukan = null
             p.targetX = kerajaanMusuh.x
             p.targetY = kerajaanMusuh.y
             p.punyaTarget = true
         } else {
+            p.mauMasuk = null
             p.sasaranKerajaan = null
             p.sasaranPasukan = null
             p.targetX = x.coerceIn(90f, DUNIA - 90f)
@@ -405,9 +446,60 @@ class SimDunia {
         ) < JARAK_MASUK
     }
 
+    /** Kerajaan kawan (sendiri/sekutu) terdekat yang
+     *  bisa dimasuki pasukan ini; null bila tak ada. */
+    fun kerajaanMasukTerdekat(
+        p: PasukanLapangan
+    ): Kerajaan? =
+        kubus
+            .filter {
+                !it.kerajaan.hancur &&
+                    (it === p.kubu || beraliansi(p.kubu, it))
+            }
+            .map { it.kerajaan }
+            .minByOrNull { hypot(it.x - p.x, it.y - p.y) }
+
+    fun kerajaanMasukTerdekatPemain(): Kerajaan? {
+        val p = pemainKubu().pasukan ?: return null
+        return kerajaanMasukTerdekat(p)
+    }
+
+    /** Tombol MASUK layak tampil: ada pasukan lapangan
+     *  dan ada kerajaan kawan yang bisa dituju. */
+    fun pemainBisaPerintahMasuk(): Boolean =
+        kerajaanMasukTerdekatPemain() != null
+
+    /**
+     * Perintah MASUK pemain (v4.2): sudah dekat →
+     * LANGSUNG masuk. Masih jauh → pasukan BARIS MASUK
+     * sendiri ke kerajaan kawan terdekat dan masuk
+     * begitu tiba — walau sedang diserang musuh, ia
+     * tidak berhenti bertarung di tengah jalan.
+     */
     fun perintahMasukPemain(): Boolean {
-        if (!pemainBisaMasuk()) return false
-        masukKerajaan(pemainKubu())
+        val kubu = pemainKubu()
+        val p = kubu.pasukan ?: return false
+        if (pemainBisaMasuk()) {
+            masukKerajaan(kubu)
+            return true
+        }
+        if (pemainBisaMasukSekutu()) {
+            masukKerajaanSekutu(
+                kubu, sekutuTerdekatPemain()!!
+            )
+            return true
+        }
+        val target = kerajaanMasukTerdekat(p) ?: return false
+        p.mauMasuk = target
+        p.sasaranPasukan = null
+        p.sasaranKerajaan = null
+        p.targetX = target.x
+        p.targetY = target.y
+        p.punyaTarget = true
+        catatPeristiwa(
+            "🏰 ${kubu.nama} bergerak masuk ke " +
+                target.kubu.nama
+        )
         return true
     }
 
@@ -459,6 +551,7 @@ class SimDunia {
         kabariSekutuDiserang()
         perbaruiStatusTempur(terlibat)
         gerakkanSemua(terlibat)
+        prosesPerintahMasuk()
         gerakkanKonvoi()
         prosesLatih()
         if (tick % TICK_DAMAGE == 0L) {
@@ -637,6 +730,14 @@ class SimDunia {
             catatPeristiwa(
                 "💔 Aliansi ${a.nama} + ${b.nama} putus"
             )
+        }
+        // Kontingen yang menetap di kerajaan pihak lain
+        // ditarik pulang otomatis saat aliansi putus.
+        if (a.kontingen?.tuanRumah === b.kerajaan) {
+            keluarDariKerajaanSekutu(a)
+        }
+        if (b.kontingen?.tuanRumah === a.kerajaan) {
+            keluarDariKerajaanSekutu(b)
         }
     }
 
@@ -859,9 +960,48 @@ class SimDunia {
         sekutuTerdekatPemain() != null
 
     fun perintahMasukSekutuPemain(): Boolean {
-        val tuan = sekutuTerdekatPemain() ?: return false
-        masukKerajaanSekutu(pemainKubu(), tuan)
+        val pemain = pemainKubu()
+        val p = pemain.pasukan ?: return false
+        val tuan = sekutuTerdekatPemain()
+        if (tuan != null) {
+            masukKerajaanSekutu(pemain, tuan)
+            return true
+        }
+        // Belum dekat: baris masuk ke sekutu terdekat.
+        val sekutu = daftarSekutu(pemain)
+            .filter { !it.kerajaan.hancur }
+            .minByOrNull {
+                hypot(it.kerajaan.x - p.x, it.kerajaan.y - p.y)
+            }
+            ?: return false
+        p.mauMasuk = sekutu.kerajaan
+        p.sasaranPasukan = null
+        p.sasaranKerajaan = null
+        p.targetX = sekutu.kerajaan.x
+        p.targetY = sekutu.kerajaan.y
+        p.punyaTarget = true
         return true
+    }
+
+    /** Pasukan yang tiba di kerajaan tujuannya dengan
+     *  perintah BARIS MASUK langsung masuk (v4.2). */
+    private fun prosesPerintahMasuk() {
+        for (kubu in kubus) {
+            val p = kubu.pasukan ?: continue
+            val mm = p.mauMasuk ?: continue
+            if (mm.hancur) {
+                p.mauMasuk = null
+                continue
+            }
+            if (hypot(p.x - mm.x, p.y - mm.y) < JARAK_MASUK) {
+                p.mauMasuk = null
+                if (mm.kubu === kubu) {
+                    masukKerajaan(kubu)
+                } else if (beraliansi(kubu, mm.kubu)) {
+                    masukKerajaanSekutu(kubu, mm.kubu)
+                }
+            }
+        }
     }
 
     /** Gerak & penyerahan konvoi, per tik sim. */
@@ -984,6 +1124,22 @@ class SimDunia {
         for (kubu in kubus) {
             val p = kubu.pasukan ?: continue
             if (p.musnah) continue
+            // Perintah BARIS MASUK (v4.2) mengalahkan
+            // semua sasaran lain: lurus ke kerajaan kawan.
+            val mm = p.mauMasuk
+            if (mm != null) {
+                if (mm.hancur ||
+                    (mm.kubu !== kubu && !beraliansi(kubu, mm.kubu))
+                ) {
+                    p.mauMasuk = null
+                } else {
+                    p.sasaranPasukan = null
+                    p.sasaranKerajaan = null
+                    p.targetX = mm.x
+                    p.targetY = mm.y
+                    p.punyaTarget = true
+                }
+            }
             // Kejar sasaran bergerak.
             val sp = p.sasaranPasukan
             if (sp != null) {
@@ -1039,13 +1195,20 @@ class SimDunia {
                 p.kubu.pemain -> 3.0f
                 else -> 2.7f
             }
+            // Sedang baris masuk: kecepatan PENUH walau
+            // bertarung — mundur ke dalam kota didahulukan.
             val kecepatan =
-                if (p.bertarung && !p.kabur) kecepatanDasar * 0.45f
-                else kecepatanDasar
+                if (p.bertarung && !p.kabur && p.mauMasuk == null) {
+                    kecepatanDasar * 0.45f
+                } else {
+                    kecepatanDasar
+                }
             var nx = p.x + dx / jauh * min(kecepatan, jauh)
             var ny = p.y + dy / jauh * min(kecepatan, jauh)
-            // Jangan menembus garis lawan saat bertarung.
-            if (p.bertarung && !p.kabur) {
+            // Jangan menembus garis lawan saat bertarung
+            // (kecuali sedang baris masuk: ia menerobos
+            // pulang, tetap menerima damage di jalan).
+            if (p.bertarung && !p.kabur && p.mauMasuk == null) {
                 var tembus = false
                 for (l in lawan) {
                     val sebelum = hypot(l.x - p.x, l.y - p.y)
