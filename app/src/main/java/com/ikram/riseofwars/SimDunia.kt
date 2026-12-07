@@ -37,6 +37,16 @@ import kotlin.random.Random
  * Pertempuran lapangan tetap seperti v1: kolam angka,
  * serangan terbagi ke semua lawan (dikeroyok mahal),
  * momentum tabrakan, rout ke tepi peta untuk AI.
+ *
+ * EKONOMI (RISE-WARS-V3, perintah pengguna): tiap kubu
+ * punya EMAS. Sumbernya: pendapatan pasif kerajaan dan
+ * JARAHAN — menyerang kerajaan lain mengalirkan
+ * sebagian harta korban ke penyerang (10% dari
+ * kerusakan), dan kerajaan yang hancur menyerahkan
+ * separuh hartanya kepada para penyerang di sekitarnya.
+ * Emas dibelanjakan untuk MELATIH pasukan: 1 emas per
+ * prajurit, selesai 1 unit (100 prajurit) per 2 detik,
+ * mengalir masuk garnisun. Bot melakukan hal yang sama.
  */
 class SimDunia {
 
@@ -46,7 +56,9 @@ class SimDunia {
         const val JANGKAUAN_KERAJAAN = 300f
         const val JARAK_MASUK = 175f
         const val HP_KERAJAAN = 500_000L
-        const val REKRUT_PER_TICK = 18L
+        // Rekrutmen bebas diperlambat di v3: jalur utama
+        // pertumbuhan pasukan sekarang LATIHAN beremas.
+        const val REKRUT_PER_TICK = 3L
         const val GARNISUN_MAKS_REKRUT = 150_000L
 
         /**
@@ -104,6 +116,12 @@ class SimDunia {
         var garnisun: Long = 0L
         var hancur: Boolean = false
         var diserang: Boolean = false
+
+        /** Sisa prajurit dalam antrean latihan berbayar. */
+        var antreanLatih: Long = 0L
+
+        /** Akumulator pecahan kemajuan latihan. */
+        var akumLatih: Float = 0f
     }
 
     class Kubu(
@@ -114,6 +132,9 @@ class SimDunia {
     ) {
         lateinit var kerajaan: Kerajaan
         var pasukan: PasukanLapangan? = null
+
+        /** Harta emas kubu (sumber daya v3). */
+        var emas: Long = MesinPerang.EMAS_AWAL
     }
 
     class Partikel(
@@ -162,6 +183,9 @@ class SimDunia {
 
     /** Kait uji rig: true = pasukan pemain pun digerakkan AI. */
     var aiUntukPemain: Boolean = false
+
+    /** Kait uji rig: true = semua keputusan AI mati total. */
+    var aiMati: Boolean = false
 
     var onSelesai: ((Boolean, Int) -> Unit)? = null
 
@@ -320,6 +344,7 @@ class SimDunia {
         val terlibat = hitungKeterlibatan()
         perbaruiStatusTempur(terlibat)
         gerakkanSemua(terlibat)
+        prosesLatih()
         if (tick % TICK_DAMAGE == 0L) {
             terapkanDamage(terlibat)
             rekrutmen()
@@ -337,6 +362,49 @@ class SimDunia {
         }
         perbaruiProyektilPartikel()
         cekAkhir()
+    }
+
+    // ===== Ekonomi: latihan pasukan (v3) =====
+
+    /**
+     * Pesan latihan [jumlah] prajurit untuk [kubu]:
+     * emas dipotong di muka, lalu prajurit mengalir
+     * masuk garnisun dengan laju 1 unit (100 prajurit)
+     * per 2 detik. Pesanan baru menumpuk di antrean
+     * yang sama. False bila kerajaan hancur / emas
+     * kurang / jumlah tidak sah.
+     */
+    fun pesanLatih(kubu: Kubu, jumlah: Long): Boolean {
+        val k = kubu.kerajaan
+        if (k.hancur || jumlah <= 0L) return false
+        val biaya = jumlah * MesinPerang.BIAYA_LATIH_PER_PRAJURIT
+        if (kubu.emas < biaya) return false
+        kubu.emas -= biaya
+        k.antreanLatih += jumlah
+        return true
+    }
+
+    /** Latih pasukan pemain; false bila emas kurang. */
+    fun latihPemain(jumlah: Long): Boolean =
+        pesanLatih(pemainKubu(), jumlah)
+
+    fun emasPemain(): Long = pemainKubu().emas
+
+    fun antreanLatihPemain(): Long =
+        pemainKubu().kerajaan.antreanLatih
+
+    /** Kemajuan latihan semua kerajaan, per tik sim. */
+    private fun prosesLatih() {
+        for (kubu in kubus) {
+            val k = kubu.kerajaan
+            if (k.hancur || k.antreanLatih <= 0L) continue
+            k.akumLatih += MesinPerang.LATIH_PER_TICK
+            while (k.akumLatih >= 1f && k.antreanLatih > 0L) {
+                k.akumLatih -= 1f
+                k.antreanLatih--
+                k.garnisun++
+            }
+        }
     }
 
     /**
@@ -544,6 +612,16 @@ class SimDunia {
                             Random.nextDouble(0.85, 1.15)
                         )
                         deltaHp[s] = (deltaHp[s] ?: 0L) + chip
+                        // JARAHAN (v3): sebagian harta korban
+                        // mengalir ke penyerang saat itu juga.
+                        val dapat = min(
+                            MesinPerang.jarahan(dmg + chip),
+                            s.kubu.emas
+                        )
+                        if (dapat > 0L) {
+                            s.kubu.emas -= dapat
+                            p.kubu.emas += dapat
+                        }
                         proyektils.add(
                             Proyektil(p.x, p.y, s.x, s.y, 0, false)
                         )
@@ -614,10 +692,14 @@ class SimDunia {
     }
 
     private fun rekrutmen() {
-        if (tick >= TIK_ZAMAN_KACAU) return
         for (kubu in kubus) {
             val k = kubu.kerajaan
             if (k.hancur) continue
+            // Pendapatan emas kerajaan (v3): selalu jalan
+            // selama kerajaan berdiri, bahkan di Zaman
+            // Kacau — emaslah yang membiayai latihan.
+            kubu.emas += MesinPerang.EMAS_PER_TICK
+            if (tick >= TIK_ZAMAN_KACAU) continue
             if (k.garnisun < GARNISUN_MAKS_REKRUT) {
                 k.garnisun = min(
                     GARNISUN_MAKS_REKRUT, k.garnisun + REKRUT_PER_TICK
@@ -669,6 +751,28 @@ class SimDunia {
         k.hp = 0L
         val tertinggal = k.garnisun
         k.garnisun = 0L
+        k.antreanLatih = 0L
+        // RAMPASAN RUNTUHAN (v3): separuh harta korban
+        // dibagi rata para penyerang yang masih berada di
+        // sekitar kerajaan; sisanya lenyap bersamanya.
+        val harta = k.kubu.emas
+        if (harta > 0L) {
+            val perampas = kubus
+                .filter { it !== k.kubu }
+                .mapNotNull { it.pasukan }
+                .filter {
+                    !it.musnah &&
+                        hypot(it.x - k.x, it.y - k.y) <
+                        JANGKAUAN_KERAJAAN
+                }
+            if (perampas.isNotEmpty()) {
+                val bagian = harta / 2L / perampas.size
+                if (bagian > 0L) {
+                    for (p in perampas) p.kubu.emas += bagian
+                    k.kubu.emas -= bagian * perampas.size
+                }
+            }
+        }
         catatPeristiwa(
             "💥 KERAJAAN ${k.kubu.nama} HANCUR!" +
                 if (tertinggal > 0) {
@@ -726,6 +830,7 @@ class SimDunia {
     // ===== Otak AI =====
 
     private fun keputusanAI() {
+        if (aiMati) return
         for (kubu in kubus) {
             if (kubu.pemain && !aiUntukPemain) continue
             if ((tick + kubu.indeks * 7) % 30L != 0L) continue
@@ -734,6 +839,14 @@ class SimDunia {
             if (k.hancur) {
                 if (p != null) aiLiar(p)
                 continue
+            }
+            // Ekonomi bot (v3): latih pasukan bila antrean
+            // kosong dan emas lebih dari cukup.
+            if (k.antreanLatih <= 0L) {
+                val mampu = kubu.emas - 5_000L
+                if (mampu >= 5_000L) {
+                    pesanLatih(kubu, min(15_000L, mampu))
+                }
             }
             val penyerangKerajaan = kubus
                 .filter { it !== kubu }
