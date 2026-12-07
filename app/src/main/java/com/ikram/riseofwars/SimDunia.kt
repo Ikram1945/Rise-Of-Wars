@@ -150,6 +150,27 @@ import kotlin.random.Random
  * antrean diperbarui tiap 50 ms), paket tak
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
+ *
+ * Sistem TAMBANG (RISE-WARS-V4.8, sistem baru dari
+ * pengguna): 8 tambang tersebar di peta (kelas hasil
+ * 0,20/0,10/0,05 koin per detik per prajurit —
+ * kecepatan menambang ditentukan tambangnya).
+ * Player/AI mengirim rombongan dari garnisun (maks
+ * 1 per kubu; paket panel 10/25/50 rb) — rombongan
+ * berjalan ke tambang, menambang sampai sakunya
+ * penuh (10 koin × prajurit hidup) lalu pulang
+ * sendiri, atau dipanggil pulang lebih awal lewat
+ * panel tambang; koin masuk kas saat TIBA di
+ * kerajaan sebesar isi saku saat itu. Label di atas
+ * rombongan menampilkan isi sakunya (🪙 terkumpul /
+ * kapasitas). Musuh bisa menyerang rombongan di
+ * jalan maupun di tambang: koin prajurit yang gugur
+ * ikut lenyap (saku terpotong ke kapasitas baru),
+ * dan bila rombongan hancur isi saku akhirnya
+ * dirampas penyerang terkuat. Bot mengirim 20 rb
+ * penambang ke tambang terdekat bila garnisun
+ * ≥ 45 rb dan memanggilnya pulang saat diserang.
+ * Ketuk tambang di peta membuka panelTambang.
  */
 class SimDunia {
 
@@ -173,6 +194,18 @@ class SimDunia {
 
         /** Kecepatan unit konvoi (unit dunia per tik). */
         const val KECEPATAN_KONVOI = 2.2f
+
+        /** Koin yang bisa disimpan 1 prajurit penambang
+         *  di sakunya (v4.8, aturan pengguna). */
+        const val KOIN_PER_PRAJURIT_TAMBANG = 10L
+
+        /** Kecepatan rombongan tambang berjalan. */
+        const val KECEPATAN_TAMBANG = 2.6f
+
+        /** Status rombongan tambang. */
+        const val TAMBANG_JALAN = 0
+        const val TAMBANG_KERJA = 1
+        const val TAMBANG_PULANG = 2
 
         /** Jarak konvoi dianggap sampai di kerajaan tujuan. */
         const val JARAK_SAMPAI_KONVOI = 130f
@@ -315,6 +348,49 @@ class SimDunia {
     }
 
     /**
+     * TAMBANG (v4.8, sistem baru dari pengguna):
+     * titik tambang tersebar di peta. Kecepatan
+     * hasil tambang (koin per detik per prajurit)
+     * ditentukan tambangnya sendiri.
+     */
+    class Tambang(
+        val x: Float, val y: Float,
+        val laju: Float,
+        val nama: String
+    )
+
+    /**
+     * Rombongan penambang: pasukan dari garnisun
+     * pemilik yang berjalan ke tambang, menambang
+     * sampai sakunya penuh (10 koin per prajurit)
+     * atau dipanggil pulang, lalu berjalan kembali
+     * ke kerajaan — koin baru masuk kas saat TIBA
+     * di rumah, sebesar isi saku saat itu. Musuh
+     * bisa menyerangnya di jalan maupun di tambang;
+     * bila hancur, isi sakunya dirampas penyerang
+     * terkuat.
+     */
+    class PasukanTambang(
+        val pemilik: Kubu,
+        val tambang: Tambang,
+        var kolam: Long,
+        var x: Float, var y: Float
+    ) {
+        var status: Int = TAMBANG_JALAN
+
+        /** Koin terkumpul di saku rombongan. */
+        var saku: Float = 0f
+        var musnah: Boolean = false
+        val kolamAwal: Long = kolam
+
+        /** Kapasitas saku: 10 koin × prajurit hidup. */
+        fun kapasitas(): Long =
+            kolam * KOIN_PER_PRAJURIT_TAMBANG
+
+        fun sakuBulat(): Long = saku.toLong()
+    }
+
+    /**
      * RALLY (v4.3, perintah pengguna): serangan gabungan
      * satu aliansi. Seorang anggota membentuknya ke satu
      * target (kastil musuh ATAU pasukan musuh), sekutu
@@ -386,6 +462,10 @@ class SimDunia {
         /** Tik terakhir kubu ini membeli latih instan
          *  darurat (v4.6). */
         var tikLatihInstanTerakhir: Long = -100_000L
+
+        /** Tik terakhir kubu ini mengirim rombongan
+         *  tambang (v4.8). */
+        var tikTambangTerakhir: Long = -100_000L
     }
 
     /** Semua konvoi yang sedang berjalan di peta (v4). */
@@ -393,6 +473,22 @@ class SimDunia {
 
     /** Semua rally yang sedang aktif (v4.3). */
     val rallies = mutableListOf<Rally>()
+
+    /** Delapan tambang tersebar di peta (v4.8):
+     *  laju = koin per detik per prajurit penambang. */
+    val tambangs: List<Tambang> = listOf(
+        Tambang(1800f, 1800f, 0.20f, "Tambang Agung"),
+        Tambang(2450f, 1800f, 0.10f, "Tambang Timur"),
+        Tambang(1150f, 1800f, 0.10f, "Tambang Barat"),
+        Tambang(1800f, 1150f, 0.05f, "Tambang Utara"),
+        Tambang(1800f, 2450f, 0.20f, "Tambang Selatan"),
+        Tambang(700f, 700f, 0.05f, "Tambang Barat Laut"),
+        Tambang(2900f, 700f, 0.10f, "Tambang Timur Laut"),
+        Tambang(2900f, 2900f, 0.05f, "Tambang Tenggara")
+    )
+
+    /** Rombongan penambang yang sedang aktif. */
+    val pasukanTambangs = mutableListOf<PasukanTambang>()
 
     private val daftarPeristiwa = mutableListOf<String>()
 
@@ -702,6 +798,7 @@ class SimDunia {
         gerakkanKonvoi()
         prosesRally()
         prosesLatih()
+        prosesTambang()
         if (tick % TICK_DAMAGE == 0L) {
             terapkanDamage(terlibat)
             rekrutmen()
@@ -766,6 +863,142 @@ class SimDunia {
     /** Latih instan pemain; false bila emas kurang. */
     fun latihInstanPemain(jumlah: Long): Boolean =
         latihInstan(pemainKubu(), jumlah)
+
+    // ===== Tambang (v4.8) =====
+
+    /** Rombongan tambang aktif milik [kubu] (maks 1). */
+    fun rombonganTambang(kubu: Kubu): PasukanTambang? =
+        pasukanTambangs.firstOrNull { it.pemilik === kubu }
+
+    /**
+     * Kirim [jumlah] prajurit dari garnisun [kubu]
+     * untuk menambang di [tambang]. Maksimal satu
+     * rombongan per kubu. False bila kerajaan hancur,
+     * garnisun kurang, atau rombongan sudah ada.
+     */
+    fun kirimTambang(
+        kubu: Kubu, tambang: Tambang, jumlah: Long
+    ): Boolean {
+        val k = kubu.kerajaan
+        if (k.hancur || jumlah < 1_000L) return false
+        if (rombonganTambang(kubu) != null) return false
+        if (k.garnisun < jumlah) return false
+        k.garnisun -= jumlah
+        pasukanTambangs.add(
+            PasukanTambang(kubu, tambang, jumlah, k.x, k.y)
+        )
+        kubu.tikTambangTerakhir = tick
+        if (kubu.pemain) {
+            catatPeristiwa(
+                "⛏️ Rombongan tambangmu berangkat ke " +
+                    tambang.nama
+            )
+        }
+        return true
+    }
+
+    /** Kirim tambang pemain; teks gagal atau null. */
+    fun pemainKirimTambang(
+        indeksTambang: Int, jumlah: Long
+    ): String? {
+        val t = tambangs.getOrNull(indeksTambang)
+            ?: return "Tambang tidak ditemukan"
+        val pemain = pemainKubu()
+        if (rombonganTambang(pemain) != null) {
+            return "Rombongan tambangmu masih di luar " +
+                "(maks 1 rombongan)"
+        }
+        if (pemain.kerajaan.garnisun < jumlah) {
+            return "Garnisunmu kurang dari " +
+                MesinPerang.formatAngka(jumlah)
+        }
+        return if (kirimTambang(pemain, t, jumlah)) {
+            null
+        } else {
+            "Tidak bisa mengirim rombongan tambang"
+        }
+    }
+
+    /** Panggil pulang rombongan: ia berjalan kembali
+     *  dengan isi saku saat ini. */
+    fun panggilPulangTambang(pt: PasukanTambang) {
+        if (pt.status != TAMBANG_PULANG) {
+            pt.status = TAMBANG_PULANG
+        }
+    }
+
+    /** Gerak, hasil & penyerahan rombongan tambang. */
+    private fun prosesTambang() {
+        val it = pasukanTambangs.iterator()
+        while (it.hasNext()) {
+            val pt = it.next()
+            val rumah = pt.pemilik.kerajaan
+            if (pt.musnah || rumah.hancur) {
+                it.remove()
+                continue
+            }
+            when (pt.status) {
+                TAMBANG_JALAN -> {
+                    val dx = pt.tambang.x - pt.x
+                    val dy = pt.tambang.y - pt.y
+                    val jarak = hypot(dx, dy)
+                    if (jarak < 60f) {
+                        pt.status = TAMBANG_KERJA
+                        pt.x = pt.tambang.x
+                        pt.y = pt.tambang.y
+                        if (pt.pemilik.pemain) {
+                            catatPeristiwa(
+                                "⛏️ Rombonganmu mulai " +
+                                    "menambang di " +
+                                    pt.tambang.nama
+                            )
+                        }
+                    } else {
+                        pt.x += dx / jarak * KECEPATAN_TAMBANG
+                        pt.y += dy / jarak * KECEPATAN_TAMBANG
+                    }
+                }
+                TAMBANG_KERJA -> {
+                    pt.saku += pt.tambang.laju *
+                        pt.kolam * (33f / 1000f)
+                    if (pt.saku >= pt.kapasitas()) {
+                        pt.saku = pt.kapasitas().toFloat()
+                        pt.status = TAMBANG_PULANG
+                        if (pt.pemilik.pemain) {
+                            catatPeristiwa(
+                                "🪙 Saku rombongan " +
+                                    "tambangmu PENUH — " +
+                                    "mereka pulang!"
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    val dx = rumah.x - pt.x
+                    val dy = rumah.y - pt.y
+                    val jarak = hypot(dx, dy)
+                    if (jarak < JARAK_SAMPAI_KONVOI) {
+                        val hasil = pt.sakuBulat()
+                        pt.pemilik.emas += hasil
+                        rumah.garnisun += pt.kolam
+                        if (pt.pemilik.pemain) {
+                            catatPeristiwa(
+                                "🪙 Rombongan tambang tiba: " +
+                                    "+🪙 " +
+                                    MesinPerang.formatAngka(
+                                        hasil
+                                    ) + " masuk kasmu!"
+                            )
+                        }
+                        it.remove()
+                    } else {
+                        pt.x += dx / jarak * KECEPATAN_TAMBANG
+                        pt.y += dy / jarak * KECEPATAN_TAMBANG
+                    }
+                }
+            }
+        }
+    }
 
     fun emasPemain(): Long = pemainKubu().emas
 
@@ -1106,6 +1339,14 @@ class SimDunia {
         return listOfNotNull(milik) +
             lain.take(if (milik != null) 1 else 2)
     }
+
+    /** Rombongan tambang berlabel (maks 4): milik
+     *  pemain lebih dulu, lalu isi saku terbesar. */
+    fun tambangUntukLabel(): List<PasukanTambang> =
+        pasukanTambangs.sortedByDescending {
+            (if (it.pemilik.pemain) 1_000_000L else 0L) +
+                it.sakuBulat()
+        }.take(4)
 
     internal fun bentukRally(
         pembentuk: Kubu,
@@ -1937,6 +2178,44 @@ class SimDunia {
                     )
             }
         }
+        // Pasukan tambang (v4.8): musuh di dekatnya
+        // menyerangnya (di jalan maupun saat bekerja);
+        // penambang membalas. Bila hancur, isi sakunya
+        // dirampas penyerang terkuat.
+        val deltaTambang = mutableMapOf<PasukanTambang, Long>()
+        val penyerangTambang =
+            mutableMapOf<PasukanTambang, List<PasukanLapangan>>()
+        for (pt in pasukanTambangs) {
+            if (pt.musnah) continue
+            val penyerang = kubus
+                .filter {
+                    it !== pt.pemilik &&
+                        !beraliansi(it, pt.pemilik)
+                }
+                .mapNotNull { it.pasukan }
+                .filter {
+                    !it.musnah &&
+                        hypot(it.x - pt.x, it.y - pt.y) <
+                        JARAK_TEMPUR
+                }
+            if (penyerang.isEmpty()) continue
+            penyerangTambang[pt] = penyerang
+            for (a in penyerang) {
+                deltaTambang[pt] =
+                    (deltaTambang[pt] ?: 0L) +
+                    MesinPerang.korban(
+                        a.kolam, 1f, multAkhir,
+                        penyerang.size,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+                deltaPasukan[a] = (deltaPasukan[a] ?: 0L) +
+                    MesinPerang.korban(
+                        pt.kolam, 1f, multAkhir,
+                        penyerang.size,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+            }
+        }
         // Rally (v4.3): pasukan gabungan yang sudah
         // berangkat bertarung seperti satu pasukan besar —
         // mengepung kastil target (dan ditembaki balik),
@@ -2073,6 +2352,36 @@ class SimDunia {
                     catatPeristiwa(
                         "💥 Konvoi emas ${kv.dari.nama} " +
                             "hancur di jalan!"
+                    )
+                }
+            }
+        }
+        // Terapkan kerusakan rombongan tambang.
+        for ((pt, d) in deltaTambang) {
+            if (pt.musnah) continue
+            pt.kolam = max(0L, pt.kolam - d)
+            if (pt.kolam == 0L) {
+                pt.musnah = true
+                val rampasan = pt.sakuBulat()
+                val penyerang =
+                    penyerangTambang[pt].orEmpty()
+                if (rampasan > 0L &&
+                    penyerang.isNotEmpty()
+                ) {
+                    val perampas =
+                        penyerang.maxByOrNull { it.kolam }!!
+                    perampas.kubu.emas += rampasan
+                    catatPeristiwa(
+                        "💥 Rombongan tambang " +
+                            "${pt.pemilik.nama} dirampas " +
+                            "${perampas.kubu.nama} (🪙 " +
+                            MesinPerang.formatAngka(rampasan) +
+                            ")!"
+                    )
+                } else if (pt.pemilik.pemain) {
+                    catatPeristiwa(
+                        "💥 Rombongan tambangmu " +
+                            "dihancurkan musuh!"
                     )
                 }
             }
@@ -2345,6 +2654,23 @@ class SimDunia {
                 latihInstan(kubu, 10_000L)
             ) {
                 kubu.tikLatihInstanTerakhir = tick
+            }
+            // Tambang bot (v4.8): panggil pulang
+            // rombongannya bila kerajaannya diserang;
+            // kirim rombongan baru ke tambang terdekat
+            // bila garnisun berlebih (jeda ±30 detik).
+            val rt = rombonganTambang(kubu)
+            if (rt != null) {
+                if (k.diserang) panggilPulangTambang(rt)
+            } else if (k.garnisun >= 45_000L &&
+                tick - kubu.tikTambangTerakhir > 900L
+            ) {
+                val terdekat = tambangs.minByOrNull {
+                    hypot(it.x - k.x, it.y - k.y)
+                }
+                if (terdekat != null) {
+                    kirimTambang(kubu, terdekat, 20_000L)
+                }
             }
             // Ekonomi bot (v3): latih pasukan bila antrean
             // kosong dan emas lebih dari cukup.

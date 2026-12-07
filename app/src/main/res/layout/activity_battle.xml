@@ -448,6 +448,128 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Panel TAMBANG ala dalam-game (v4.8): muncul
+         saat tambang diketuk. Info tambang, rombongan
+         yang sedang menambang di sana, tombol kirim
+         rombongan (10/25/50 rb) dan panggil pulang. -->
+    <LinearLayout
+        android:id="@+id/panelTambang"
+        android:layout_width="320dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="10dp"
+        android:background="@drawable/bg_panel_wars"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvTambangJudul"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="⛏️ Tambang"
+                android:textColor="#E8C33D"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnTambangTutup"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_tombol_apung"
+                android:backgroundTint="@null"
+                android:padding="0dp"
+                android:text="✕"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvTambangInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Hasil: -"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnTambang1"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_panel_wars"
+                android:backgroundTint="@null"
+                android:padding="0dp"
+                android:text="⛏️ 10 rb"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnTambang2"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_panel_wars"
+                android:backgroundTint="@null"
+                android:padding="0dp"
+                android:text="⛏️ 25 rb"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnTambang3"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_panel_wars"
+                android:backgroundTint="@null"
+                android:padding="0dp"
+                android:text="⛏️ 50 rb"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnTambangPanggil"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_panel_wars"
+            android:backgroundTint="@null"
+            android:padding="0dp"
+            android:text="🏠 Panggil Pulang"
+            android:textAllCaps="false"
+            android:textColor="#E8C33D"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <!-- Tombol ikon melayang, kanan bawah -->
     <LinearLayout
         android:layout_width="wrap_content"

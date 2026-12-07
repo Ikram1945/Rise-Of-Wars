@@ -47,6 +47,21 @@ class BattleActivity : AndroidApplication() {
     private lateinit var btnPaket3: Button
     private lateinit var btnPaketSemua: Button
 
+    private lateinit var panelTambang: View
+    private lateinit var tvTambangJudul: TextView
+    private lateinit var tvTambangInfo: TextView
+    private lateinit var btnTambang1: Button
+    private lateinit var btnTambang2: Button
+    private lateinit var btnTambang3: Button
+    private lateinit var btnTambangPanggil: Button
+
+    /** Indeks tambang yang panelnya terbuka (-1 tutup). */
+    private var menuTambangIndeks = -1
+
+    /** Paket kirim rombongan tambang (prajurit). */
+    private val paketTambang =
+        longArrayOf(10_000L, 25_000L, 50_000L)
+
     /** Mode panel latih: false = biasa, true = instan. */
     private var latihInstanMode = false
 
@@ -136,6 +151,41 @@ class BattleActivity : AndroidApplication() {
         btnPaketSemua.setOnClickListener {
             beliPaketLatihSemua()
         }
+        panelTambang = findViewById(R.id.panelTambang)
+        tvTambangJudul = findViewById(R.id.tvTambangJudul)
+        tvTambangInfo = findViewById(R.id.tvTambangInfo)
+        btnTambang1 = findViewById(R.id.btnTambang1)
+        btnTambang2 = findViewById(R.id.btnTambang2)
+        btnTambang3 = findViewById(R.id.btnTambang3)
+        btnTambangPanggil =
+            findViewById(R.id.btnTambangPanggil)
+        findViewById<Button>(R.id.btnTambangTutup)
+            .setOnClickListener {
+                menuTambangIndeks = -1
+                panelTambang.visibility = View.GONE
+            }
+        btnTambang1.setOnClickListener {
+            kirimPaketTambang(0)
+        }
+        btnTambang2.setOnClickListener {
+            kirimPaketTambang(1)
+        }
+        btnTambang3.setOnClickListener {
+            kirimPaketTambang(2)
+        }
+        btnTambangPanggil.setOnClickListener {
+            val pt = game.sim.rombonganTambang(
+                game.sim.pemainKubu()
+            )
+            if (pt != null) {
+                game.sim.panggilPulangTambang(pt)
+                kabarToast(
+                    "🏠 Rombongan tambangmu dipanggil " +
+                        "pulang"
+                )
+            }
+            segarkanPanelTambang()
+        }
         tvMenuJudul = findViewById(R.id.tvMenuJudul)
         tvMenuStatus = findViewById(R.id.tvMenuStatus)
         tvMenuInfo = findViewById(R.id.tvMenuInfo)
@@ -184,6 +234,9 @@ class BattleActivity : AndroidApplication() {
         }
         game.onKetukPasukan = { indeks ->
             runOnUiThread { bukaPanelPasukan(indeks) }
+        }
+        game.onKetukTambang = { indeks ->
+            runOnUiThread { bukaPanelTambang(indeks) }
         }
         btnMasuk.setOnClickListener {
             if (!game.sim.perintahMasukPemain() &&
@@ -242,6 +295,8 @@ class BattleActivity : AndroidApplication() {
         }
         latihInstanMode = instan
         tutupPanel()
+        panelTambang.visibility = View.GONE
+        menuTambangIndeks = -1
         panelLatih.visibility = View.VISIBLE
         segarkanPanelLatih()
     }
@@ -331,6 +386,110 @@ class BattleActivity : AndroidApplication() {
         segarkanPanelLatih()
     }
 
+    // ===== Panel TAMBANG ala dalam-game (v4.8) =====
+
+    private fun bukaPanelTambang(indeks: Int) {
+        if (sudahSelesai) return
+        if (game.sim.tambangs.getOrNull(indeks) == null) {
+            return
+        }
+        menuTambangIndeks = indeks
+        tutupPanel()
+        panelLatih.visibility = View.GONE
+        panelTambang.visibility = View.VISIBLE
+        segarkanPanelTambang()
+    }
+
+    private fun segarkanPanelTambang() {
+        val sim = game.sim
+        val t = sim.tambangs.getOrNull(menuTambangIndeks)
+        if (t == null) {
+            panelTambang.visibility = View.GONE
+            menuTambangIndeks = -1
+            return
+        }
+        tvTambangJudul.text = "⛏️ ${t.nama}"
+        val pemain = sim.pemainKubu()
+        val rumah = pemain.kerajaan
+        val jarak = kotlin.math.hypot(
+            t.x - rumah.x, t.y - rumah.y
+        )
+        val detikJalan =
+            (jarak / (SimDunia.KECEPATAN_TAMBANG * 30.3f))
+                .toInt()
+        var info = "Hasil: ${t.laju} koin/dtk/prajurit • " +
+            "saku ${SimDunia.KOIN_PER_PRAJURIT_TAMBANG} " +
+            "koin/prajurit" +
+            "\nJarak dari kerajaanmu: ±$detikJalan dtk " +
+            "jalan • garnisunmu " +
+            MesinPerang.formatAngka(rumah.garnisun)
+        val diSini = sim.pasukanTambangs.filter {
+            it.tambang === t
+        }
+        for (pt in diSini) {
+            info += "\n• ${pt.pemilik.nama}: " +
+                MesinPerang.formatAngka(pt.kolam) +
+                " prajurit — 🪙 " +
+                MesinPerang.formatAngka(pt.sakuBulat()) +
+                " / " +
+                MesinPerang.formatAngka(pt.kapasitas())
+        }
+        val rombonganku = sim.rombonganTambang(pemain)
+        if (rombonganku != null &&
+            rombonganku.tambang !== t
+        ) {
+            info += "\n⛏️ Rombonganmu sedang di " +
+                rombonganku.tambang.nama
+        }
+        tvTambangInfo.text = info
+        val bisaKirim = rombonganku == null &&
+            !rumah.hancur
+        val tombol =
+            listOf(btnTambang1, btnTambang2, btnTambang3)
+        for ((i, btn) in tombol.withIndex()) {
+            btn.isEnabled = bisaKirim &&
+                rumah.garnisun >= paketTambang[i]
+        }
+        if (rombonganku != null &&
+            rombonganku.tambang === t
+        ) {
+            btnTambangPanggil.visibility = View.VISIBLE
+            btnTambangPanggil.text =
+                if (rombonganku.status ==
+                    SimDunia.TAMBANG_PULANG
+                ) {
+                    "🏠 Sedang pulang (🪙 " +
+                        MesinPerang.formatAngka(
+                            rombonganku.sakuBulat()
+                        ) + " di saku)"
+                } else {
+                    "🏠 Panggil Pulang (🪙 " +
+                        MesinPerang.formatAngka(
+                            rombonganku.sakuBulat()
+                        ) + " di saku)"
+                }
+            btnTambangPanggil.isEnabled =
+                rombonganku.status !=
+                SimDunia.TAMBANG_PULANG
+        } else {
+            btnTambangPanggil.visibility = View.GONE
+        }
+    }
+
+    private fun kirimPaketTambang(indeksPaket: Int) {
+        val gagal = game.sim.pemainKirimTambang(
+            menuTambangIndeks, paketTambang[indeksPaket]
+        )
+        if (gagal != null) {
+            kabarToast(gagal)
+        } else {
+            kabarToast(
+                "⛏️ Rombongan tambang berangkat!"
+            )
+        }
+        segarkanPanelTambang()
+    }
+
     private fun beliPaketLatihSemua() {
         val sim = game.sim
         val per = if (latihInstanMode) {
@@ -407,10 +566,10 @@ class BattleActivity : AndroidApplication() {
                 labelViews.add(tv)
             }
         }
-        // Label tambahan: 12 konvoi + 2 rally (v4.4,
-        // diperbanyak dari 6+1 di v4.3), urutannya sama
+        // Label tambahan: 12 konvoi + 2 rally (v4.4)
+        // + 4 rombongan tambang (v4.8), urutannya sama
         // dengan tambahan di RowGame.posisiLabel().
-        repeat(14) { j ->
+        repeat(18) { j ->
             val tv = TextView(this)
             tv.setBackgroundResource(R.drawable.bg_label)
             tv.setTextColor(Color.parseColor("#FFFFFF"))
@@ -510,6 +669,9 @@ class BattleActivity : AndroidApplication() {
         if (panelLatih.visibility == View.VISIBLE) {
             segarkanPanelLatih()
         }
+        if (panelTambang.visibility == View.VISIBLE) {
+            segarkanPanelTambang()
+        }
         // Label-label mengikuti posisi dunia pasukan/kerajaan.
         val posisi = game.posisiLabel()
         if (posisi.size == labelViews.size) {
@@ -525,7 +687,23 @@ class BattleActivity : AndroidApplication() {
                     // helper yang sama dengan penggambar,
                     // jadi teks selalu menempel di unit
                     // yang benar (v4.4).
-                    tv.text = if (i >= 32) {
+                    tv.text = if (i >= 34) {
+                        // Label rombongan tambang (v4.8):
+                        // isi saku mereka saat ini.
+                        val pt = sim.tambangUntukLabel()
+                            .getOrNull(i - 34)
+                        if (pt == null) {
+                            ""
+                        } else {
+                            "⛏️ ${pt.pemilik.nama}\n🪙 " +
+                                MesinPerang.formatAngka(
+                                    pt.sakuBulat()
+                                ) + " / " +
+                                MesinPerang.formatAngka(
+                                    pt.kapasitas()
+                                )
+                        }
+                    } else if (i >= 32) {
                         val r = sim.rallyUntukLabel()
                             .getOrNull(i - 32)
                         if (r == null) {
@@ -623,6 +801,8 @@ class BattleActivity : AndroidApplication() {
         menuIndeksPasukan = -1
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
+        panelTambang.visibility = View.GONE
+        menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
         segarkanPanel()
     }
@@ -637,6 +817,8 @@ class BattleActivity : AndroidApplication() {
         menuIndeks = -1
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
+        panelTambang.visibility = View.GONE
+        menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
         segarkanPanel()
     }

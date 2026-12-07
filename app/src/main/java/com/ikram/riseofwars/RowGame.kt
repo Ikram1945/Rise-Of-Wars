@@ -51,6 +51,10 @@ class RowGame : ApplicationAdapter() {
      *  (sentuh singkat tanpa seret): indeks kubu pemilik. */
     var onKetukKerajaan: ((Int) -> Unit)? = null
 
+    /** Callback ketukan pada TAMBANG (v4.8): indeks
+     *  tambang yang diketuk. */
+    var onKetukTambang: ((Int) -> Unit)? = null
+
     /** Ketukan pada pasukan lapangan (v4.3): indeks kubu
      *  pemilik pasukan yang diketuk. */
     var onKetukPasukan: ((Int) -> Unit)? = null
@@ -246,6 +250,17 @@ class RowGame : ApplicationAdapter() {
                 hasil.add(proyeksi(kk.x, kk.y - 214f, v))
             }
         }
+        // Label rombongan tambang (maks 4, v4.8):
+        // tampilannya menunjukkan isi saku mereka.
+        val tambangLabels = sim.tambangUntukLabel()
+        for (i in 0 until 4) {
+            val pt = tambangLabels.getOrNull(i)
+            if (pt != null) {
+                hasil.add(proyeksi(pt.x, pt.y - 64f, v))
+            } else {
+                hasil.add(InfoLabel(0f, 0f, false))
+            }
+        }
         return hasil
     }
 
@@ -309,6 +324,12 @@ class RowGame : ApplicationAdapter() {
             if (!terlihat(kubu.kerajaan.x, kubu.kerajaan.y)) continue
             gambarKerajaan(kubu)
         }
+        // Tambang (v4.8): gundukan batu berurat emas;
+        // cincin warnanya menunjukkan kelas hasilnya.
+        for (t in sim.tambangs) {
+            if (!terlihat(t.x, t.y)) continue
+            gambarTambang(t)
+        }
         // Pasukan gugur (mayat) lalu pasukan hidup, urut y.
         val semuaPasukan = mutableListOf<SimDunia.PasukanLapangan>()
         for (kubu in sim.kubus) {
@@ -353,6 +374,13 @@ class RowGame : ApplicationAdapter() {
                 )
             }
         }
+        // Rombongan tambang (v4.8): kelompok kecil
+        // berwarna kubu pemilik; saat bekerja mereka
+        // berayun seperti mengayunkan beliung.
+        for (pt in sim.pasukanTambangs) {
+            if (!terlihat(pt.x, pt.y)) continue
+            gambarPasukanTambang(pt)
+        }
         // Rally (v4.3): digambar sebagai FORMASI
         // prajurit seperti pasukan biasa — hanya jauh
         // lebih banyak (koreksi pengguna v4.3.1: bukan
@@ -380,6 +408,96 @@ class RowGame : ApplicationAdapter() {
             renderer.circle(pt.x, pt.y, pt.ukuran, 8)
         }
         renderer.end()
+    }
+
+    /** Gundukan tambang (v4.8): tiga puncak batu,
+     *  bintik emas, dan cincin kelas hasil di tanah. */
+    private fun gambarTambang(t: SimDunia.Tambang) {
+        // Cincin kelas: emas = kaya, perak = sedang,
+        // perunggu = miskin.
+        renderer.color = when {
+            t.laju >= 0.20f -> Color.valueOf("#FFC93D")
+            t.laju >= 0.10f -> Color.valueOf("#CFD8DC")
+            else -> Color.valueOf("#A1887F")
+        }
+        renderer.circle(t.x, t.y, 52f, 24)
+        renderer.color = Color.valueOf("#37474F")
+        renderer.circle(t.x, t.y, 46f, 24)
+        // Puncak-puncak batu (layar y-turun: puncak
+        // ke arah y negatif, seperti atap kastil).
+        renderer.color = Color.valueOf("#78909C")
+        renderer.triangle(
+            t.x - 44f, t.y + 26f, t.x - 8f, t.y + 26f,
+            t.x - 26f, t.y - 34f
+        )
+        renderer.triangle(
+            t.x - 6f, t.y + 26f, t.x + 34f, t.y + 26f,
+            t.x + 14f, t.y - 44f
+        )
+        renderer.color = Color.valueOf("#546E7A")
+        renderer.triangle(
+            t.x + 8f, t.y + 26f, t.x + 46f, t.y + 26f,
+            t.x + 28f, t.y - 22f
+        )
+        // Bintik-bintik emas.
+        renderer.color = Color.valueOf("#FFC93D")
+        renderer.circle(t.x - 24f, t.y - 8f, 4.5f, 8)
+        renderer.circle(t.x + 16f, t.y - 20f, 5.5f, 8)
+        renderer.circle(t.x + 4f, t.y + 8f, 4f, 8)
+        renderer.circle(t.x + 30f, t.y + 2f, 3.5f, 8)
+    }
+
+    /** Rombongan penambang (v4.8): sosok-sosok kecil
+     *  berwarna pemilik dalam gugus longgar; saat
+     *  bekerja (status KERJA) mereka berayun. */
+    private fun gambarPasukanTambang(
+        pt: SimDunia.PasukanTambang
+    ) {
+        val warna = warnaKubu[pt.pemilik]!!
+        val jumlah = (pt.kolam / 1500L).toInt()
+            .coerceIn(4, 16)
+        val bekerja = pt.status == SimDunia.TAMBANG_KERJA
+        for (i in 0 until jumlah) {
+            val kol = i % 4
+            val baris = i / 4
+            val lx = (kol - 1.5f) * 17f
+            var ly = (baris - 1f) * 17f
+            if (bekerja) {
+                ly += sin(
+                    sim.tick * 0.5f + i * 1.7f
+                ) * 3.5f
+            } else {
+                ly += sin(
+                    sim.tick * 0.45f + i * 1.3f
+                ) * 1.6f
+            }
+            renderer.color = warna
+            renderer.circle(pt.x + lx, pt.y + ly, 7f, 9)
+            renderer.color = Color.valueOf("#FFCC80")
+            renderer.circle(
+                pt.x + lx, pt.y + ly - 6f, 3.8f, 7
+            )
+        }
+        // Tumpukan hasil di tengah gugus.
+        if (pt.saku >= 1f) {
+            renderer.color = Color.valueOf("#FFC93D")
+            renderer.circle(pt.x, pt.y - 24f, 6f, 9)
+        }
+        // Bilah HP bila rombongan terluka.
+        if (pt.kolamAwal > 0L && pt.kolam < pt.kolamAwal) {
+            val frac = pt.kolam.toFloat() /
+                pt.kolamAwal.toFloat()
+            renderer.color = Color.valueOf("#263238")
+            renderer.rect(pt.x - 20f, pt.y - 36f, 40f, 6f)
+            renderer.color = when {
+                frac > 0.5f -> Color.valueOf("#69F0AE")
+                frac > 0.25f -> Color.valueOf("#FFD740")
+                else -> Color.valueOf("#FF5252")
+            }
+            renderer.rect(
+                pt.x - 20f, pt.y - 36f, 40f * frac, 6f
+            )
+        }
     }
 
     private fun gambarKerajaan(kubu: SimDunia.Kubu) {
@@ -875,6 +993,27 @@ class RowGame : ApplicationAdapter() {
                         }
                     if (kenaPasukan != null) {
                         onKetukPasukan?.invoke(kenaPasukan.indeks)
+                    } else {
+                        // Terakhir: tambang (v4.8).
+                        val kenaTambang = sim.tambangs
+                            .withIndex()
+                            .minByOrNull { (_, t) ->
+                                hypot(
+                                    t.x - dunia.x,
+                                    t.y - dunia.y
+                                )
+                            }
+                            ?.takeIf { (_, t) ->
+                                hypot(
+                                    t.x - dunia.x,
+                                    t.y - dunia.y
+                                ) < 140f
+                            }
+                        if (kenaTambang != null) {
+                            onKetukTambang?.invoke(
+                                kenaTambang.index
+                            )
+                        }
                     }
                 }
             }
