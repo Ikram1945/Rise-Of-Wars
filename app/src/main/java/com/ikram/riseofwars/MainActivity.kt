@@ -105,6 +105,18 @@ class MainActivity : AppCompatActivity() {
                     "HP bangunan; kerajaan kosong runtuh 3× lebih " +
                     "cepat. Kerajaan juga merekrut pasukan " +
                     "perlahan.\n\n" +
+                    "🪙 EMAS: setiap kerajaan menghasilkan emas " +
+                    "terus-menerus, dan MENYERANG kerajaan lain " +
+                    "mengalirkan sebagian harta korban ke " +
+                    "penyerang — kerajaan yang runtuh menyerahkan " +
+                    "separuh hartanya kepada para penyerang di " +
+                    "sekitarnya.\n\n" +
+                    "🎖️ LATIH: belanjakan emasmu untuk melatih " +
+                    "pasukan (tombol emas di bawah) — 1 emas per " +
+                    "prajurit, selesai 100 prajurit tiap 2 detik, " +
+                    "langsung masuk garnisun. Bot juga menjarah " +
+                    "dan berlatih, jadi jangan biarkan emasmu " +
+                    "menganggur untuk dirampas.\n\n" +
                     "☠️ Pasukan lapangan musnah BUKAN kekalahan — " +
                     "keluarkan garnisunmu lagi. Tapi kerajaan " +
                     "HANCUR = tersingkir.\n\n" +

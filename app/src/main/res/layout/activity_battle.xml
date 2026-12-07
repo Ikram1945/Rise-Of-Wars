@@ -115,14 +115,14 @@
                 android:textAllCaps="false"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_panel_wars"
                 android:backgroundTint="@null"
                 android:enabled="false"
-                android:text="🏰 MASUK KERAJAAN"
+                android:text="🏰 MASUK"
                 android:textColor="#E8C33D"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <Button
@@ -130,14 +130,29 @@
                 android:textAllCaps="false"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
-                android:layout_marginStart="5dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_panel_wars"
+                android:backgroundTint="@null"
+                android:enabled="false"
+                android:text="⚔️ KELUAR"
+                android:textColor="#E8C33D"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnLatih"
+                android:textAllCaps="false"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_mulai"
                 android:backgroundTint="@null"
-                android:enabled="false"
-                android:text="⚔️ KELUAR KERAJAAN"
+                android:text="🎖️ LATIH"
                 android:textColor="#2A2000"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>

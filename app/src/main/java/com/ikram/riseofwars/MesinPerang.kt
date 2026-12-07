@@ -108,6 +108,42 @@ object MesinPerang {
         return mentah.toLong().coerceAtLeast(0L)
     }
 
+    // ===== Ekonomi (v3): emas, jarahan, latihan =====
+
+    /** Emas awal setiap kubu. */
+    const val EMAS_AWAL = 25_000L
+
+    /**
+     * Pendapatan pasif kerajaan per tik damage (pajak &
+     * tambang) — sumber daya harus punya sumber, kalau
+     * tidak ekonomi mati setelah jarahan pertama.
+     */
+    const val EMAS_PER_TICK = 30L
+
+    /** Persen kerusakan ke kerajaan yang jadi jarahan. */
+    const val PERSEN_JARAHAN = 10L
+
+    /** Biaya melatih satu prajurit: 1 emas. */
+    const val BIAYA_LATIH_PER_PRAJURIT = 1L
+
+    /**
+     * Satu UNIT latihan = 100 prajurit (seperti 1 lot =
+     * 100 lembar di StockNext). Aturan pengguna: 1 unit
+     * selesai dalam 2 detik, tinggal dikalikan — jadi
+     * 100 prajurit / 2 detik = 50 prajurit per detik.
+     */
+    const val UNIT_LATIH = 100L
+    const val DETIK_PER_UNIT = 2f
+
+    /** Prajurit selesai per tik sim (33 ms). */
+    const val LATIH_PER_TICK = 1.6667f
+
+    /** Emas yang mengalir ke penyerang dari satu sumber
+     *  kerusakan ke kerajaan (garnisun + HP bangunan). */
+    fun jarahan(damageKeKerajaan: Long): Long =
+        if (damageKeKerajaan <= 0L) 0L
+        else damageKeKerajaan * PERSEN_JARAHAN / 100L
+
     private val format =
         NumberFormat.getIntegerInstance(Locale("in", "ID"))
 

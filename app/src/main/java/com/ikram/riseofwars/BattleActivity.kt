@@ -35,6 +35,7 @@ class BattleActivity : AndroidApplication() {
     private lateinit var tvPeringatan: TextView
     private lateinit var btnMasuk: Button
     private lateinit var btnKeluar: Button
+    private lateinit var btnLatih: Button
     private val labelViews = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
     private var sudahSelesai: Boolean = false
@@ -59,6 +60,7 @@ class BattleActivity : AndroidApplication() {
         tvPeringatan = findViewById(R.id.tvPeringatan)
         btnMasuk = findViewById(R.id.btnMasuk)
         btnKeluar = findViewById(R.id.btnKeluar)
+        btnLatih = findViewById(R.id.btnLatih)
 
         game = RowGame()
         game.onKesalahan = { t ->
@@ -100,7 +102,58 @@ class BattleActivity : AndroidApplication() {
                 ).show()
             }
         }
+        btnLatih.setOnClickListener { dialogLatih() }
         handler.post(penyegar)
+    }
+
+    /**
+     * Dialog pilihan paket latihan (v3): biaya 1 emas
+     * per prajurit, selesai 1 unit (100 prajurit) per
+     * 2 detik, mengalir masuk garnisun kerajaanmu.
+     */
+    private fun dialogLatih() {
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            Toast.makeText(
+                this,
+                "Kerajaanmu sudah hancur — tak bisa melatih",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val emas = sim.emasPemain()
+        val paket = longArrayOf(1_000L, 5_000L, 25_000L, emas)
+        val label = arrayOf(
+            "Latih 1.000 prajurit — 🪙 1.000 — ±20 detik",
+            "Latih 5.000 prajurit — 🪙 5.000 — ±1 mnt 40 dtk",
+            "Latih 25.000 prajurit — 🪙 25.000 — ±8 mnt 20 dtk",
+            "Latih dengan SEMUA emas (" +
+                "🪙 ${MesinPerang.formatAngka(emas)})"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(
+                "🎖️ Latih Pasukan — emasmu " +
+                    "🪙 ${MesinPerang.formatAngka(emas)}"
+            )
+            .setItems(label) { _, i ->
+                val jumlah = paket[i]
+                if (jumlah <= 0L || !sim.latihPemain(jumlah)) {
+                    Toast.makeText(
+                        this,
+                        "Emasmu tak cukup untuk paket itu",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "🎖️ ${MesinPerang.formatAngka(jumlah)} " +
+                            "prajurit masuk antrean latihan",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     override fun onPause() {
@@ -149,7 +202,15 @@ class BattleActivity : AndroidApplication() {
     private fun segarkanUi() {
         val sim = game.sim
         tvPasukan.text =
-            "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}"
+            "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}" +
+                " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}"
+        val antre = sim.antreanLatihPemain()
+        btnLatih.text =
+            if (antre > 0L) {
+                "⏳ ${MesinPerang.formatAngka(antre)}"
+            } else {
+                "🎖️ LATIH"
+            }
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan"
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"

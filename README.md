@@ -1,35 +1,53 @@
 # Rise Of Wars
 
-Game strategi pertempuran pasukan untuk Android — terinspirasi
-Rise of Kingdoms, dibangun murni dengan Kotlin + Canvas 2D
-(tanpa engine, tanpa libGDX) untuk builder Android di HP
+Game strategi pertempuran kerajaan untuk Android — terinspirasi
+Rise of Kingdoms. Simulasi murni Kotlin, render GPU dengan
+**libGDX 1.14.2**, untuk builder Android di HP
 (CodeAssist/ApkBuild, format `module.toml`).
 
 ## Cara bermain
 
 - **Menu utama** dulu — riwayat perangmu dan tombol
   **MULAI PERTARUNGAN** (tidak langsung masuk pertempuran).
-- Peta dunia 3600×3600 berisi **10 pasukan bebas**: pasukanmu
-  (biru, 160.000) dan 9 pasukan AI (90–380 ribu) yang
-  **semua saling serang** — tidak ada yang berteman.
+- Peta dunia 3600×3600 berisi **10 kubu**, dan setiap kubu
+  punya **🏰 KERAJAAN** sendiri: bangunan ber-HP 500.000
+  dengan garnisun di dalamnya. Semua saling serang —
+  tidak ada yang berteman.
 - Seret dari pasukanmu untuk bergerak, seret tanah kosong
-  untuk menggeser kamera, cubit untuk zoom. Ada minimap.
-- Pasukan yang bertemu langsung bertempur: kolam angka
-  mereka saling menggerus (yang digambar hanya ±28 prajurit
-  perwakilan per pasukan, beranimasi penuh — menusuk,
-  berjatuhan, barisan belakang maju mengisi).
-- Berbaris menyerbu membangun **momentum** → bonus kerusakan
-  saat tabrakan. **Dikeroyok** dua pihak melelehkan pasukan
-  dua kali lebih cepat. Pasukan AI yang runtuh **kabur** ke
-  tepi peta.
-- Menang = jadilah pasukan terakhir yang berdiri.
+  untuk menggeser kamera, cubit untuk zoom.
+- Pasukanmu bisa **MASUK** kerajaanmu menjadi garnisun dan
+  **KELUAR** lagi kapan pun. Kerajaan menembaki musuh dalam
+  jangkauan — kekuatannya = garnisun + senjata bawaan, jadi
+  makin ramai isinya makin menakutkan.
+- Pertempuran memakai **kolam angka**: yang bertarung
+  sesungguhnya adalah angka ratusan ribu, yang digambar
+  hanya prajurit perwakilan. Berbaris menyerbu membangun
+  **momentum**; dikeroyok melelehkan pasukan lebih cepat;
+  AI yang runtuh kabur pulang ke kerajaannya.
+- **🪙 Ekonomi (v3):** setiap kerajaan menghasilkan emas.
+  Menyerang kerajaan lain **menjarah** sebagian harta
+  korban, dan kerajaan yang runtuh menyerahkan separuh
+  hartanya kepada para penyerang di sekitarnya. Emas
+  dipakai **🎖️ MELATIH** pasukan: 1 emas per prajurit,
+  selesai 100 prajurit tiap 2 detik, masuk garnisun.
+  Bot juga menjarah dan berlatih.
+- Pasukan lapangan musnah **bukan** kekalahan — keluarkan
+  garnisun lagi. **Kerajaan hancur = tersingkir.**
+  Menang = hancurkan semua kerajaan musuh.
 
 ## Struktur
 
 - `MainActivity` — menu utama (layout ala RoK: biru malam + emas)
-- `BattleActivity` + `PetaView` — layar dan mesin pertempuran
-- `MesinPerang` — matematika kolam/korban/rout (murni, teruji)
+- `RowApp` — penangkap crash global (jejak tampil di menu)
+- `BattleActivity` — layar pertempuran (tuan rumah libGDX,
+  semua teks adalah overlay Android)
+- `RowGame` — renderer libGDX (ShapeRenderer)
+- `SimDunia` — seluruh simulasi: pasukan, kerajaan, AI,
+  ekonomi (tanpa dependensi libGDX, teruji di rig)
+- `MesinPerang` — matematika kolam/korban/jarahan (murni)
 - `DataWars` — riwayat pemain + daftar pasukan AI
 
 Build: buka proyek di CodeAssist/ApkBuild (compileSdk 36,
-minSdk 26), lalu build seperti biasa.
+minSdk 26), lalu build seperti biasa. Dependensi libGDX
+termasuk natives `gdx-platform` arm — tanpa itu `libgdx.so`
+tidak ikut dan game tidak bisa jalan.
