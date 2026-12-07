@@ -168,10 +168,22 @@ class BattleActivity : AndroidApplication() {
         handler.post(penyegar)
     }
 
+    /** Format durasi ringkas: "45 dtk" / "8 mnt 20 dtk". */
+    private fun formatDurasi(detik: Long): String =
+        if (detik < 60L) {
+            "$detik dtk"
+        } else {
+            "${detik / 60} mnt ${detik % 60} dtk"
+        }
+
     /**
      * Dialog pilihan paket latihan (v3): biaya 1 emas
      * per prajurit, selesai 1 unit (100 prajurit) per
      * 2 detik, mengalir masuk garnisun kerajaanmu.
+     * Sejak v4.6 dialog ini juga menulis RINCIAN
+     * antrean: berapa prajurit yang sudah dipesan
+     * tapi belum jadi, dan perkiraan waktu selesainya
+     * (permintaan pengguna).
      */
     private fun dialogLatih() {
         val sim = game.sim
@@ -184,6 +196,16 @@ class BattleActivity : AndroidApplication() {
             return
         }
         val emas = sim.emasPemain()
+        val antre = sim.antreanLatihPemain()
+        val rincianAntre = if (antre > 0L) {
+            "📋 Antrean latihan: " +
+                MesinPerang.formatAngka(antre) +
+                " prajurit belum jadi (±" +
+                formatDurasi((antre + 49L) / 50L) +
+                " lagi)"
+        } else {
+            "📋 Antrean latihan kosong"
+        }
         val paket = longArrayOf(1_000L, 5_000L, 25_000L, emas)
         val label = arrayOf(
             "Latih 1.000 prajurit — 🪙 1.000 — ±20 detik",
@@ -197,6 +219,7 @@ class BattleActivity : AndroidApplication() {
                 "🎖️ Latih Pasukan — emasmu " +
                     "🪙 ${MesinPerang.formatAngka(emas)}"
             )
+            .setMessage(rincianAntre)
             .setItems(label) { _, i ->
                 val jumlah = paket[i]
                 if (jumlah <= 0L || !sim.latihPemain(jumlah)) {
@@ -210,6 +233,79 @@ class BattleActivity : AndroidApplication() {
                         this,
                         "🎖️ ${MesinPerang.formatAngka(jumlah)} " +
                             "prajurit masuk antrean latihan",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .setNeutralButton("⚡ Instan") { _, _ ->
+                dialogLatihInstan()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /**
+     * Dialog LATIH INSTAN (v4.6): seperti menu latih
+     * biasa, tapi prajurit LANGSUNG JADI masuk garnisun
+     * tanpa antre — biayanya 3× lipat (3 emas per
+     * prajurit).
+     */
+    private fun dialogLatihInstan() {
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            Toast.makeText(
+                this,
+                "Kerajaanmu sudah hancur — tak bisa melatih",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val emas = sim.emasPemain()
+        val per =
+            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
+        val paket = longArrayOf(
+            1_000L, 5_000L, 25_000L, emas / per
+        )
+        val label = arrayOf(
+            "⚡ 1.000 prajurit — 🪙 " +
+                MesinPerang.formatAngka(1_000L * per) +
+                " — LANGSUNG JADI",
+            "⚡ 5.000 prajurit — 🪙 " +
+                MesinPerang.formatAngka(5_000L * per) +
+                " — LANGSUNG JADI",
+            "⚡ 25.000 prajurit — 🪙 " +
+                MesinPerang.formatAngka(25_000L * per) +
+                " — LANGSUNG JADI",
+            "⚡ SEMUA emas (🪙 " +
+                MesinPerang.formatAngka(emas) + " → " +
+                MesinPerang.formatAngka(emas / per) +
+                " prajurit)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(
+                "⚡ Latih Instan — 🪙 $per/prajurit — " +
+                    "emasmu 🪙 ${MesinPerang.formatAngka(emas)}"
+            )
+            .setMessage(
+                "Prajurit langsung masuk garnisun detik " +
+                    "ini juga, tanpa antre."
+            )
+            .setItems(label) { _, i ->
+                val jumlah = paket[i]
+                if (jumlah <= 0L ||
+                    !sim.latihInstanPemain(jumlah)
+                ) {
+                    Toast.makeText(
+                        this,
+                        "Emasmu tak cukup untuk paket itu",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "⚡ ${MesinPerang.formatAngka(jumlah)} " +
+                            "prajurit langsung bergabung " +
+                            "ke garnisunmu!",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -613,6 +709,9 @@ class BattleActivity : AndroidApplication() {
                 aksiMenuC = aturTombolMenu(
                     btnMenuC, "🎖️ Latih"
                 ) { dialogLatih() }
+                aksiMenuD = aturTombolMenu(
+                    btnMenuD, "⚡ Latih Instan"
+                ) { dialogLatihInstan() }
             }
             sim.adaPermintaanDari(indeks) -> {
                 aksiMenuA = aturTombolMenu(

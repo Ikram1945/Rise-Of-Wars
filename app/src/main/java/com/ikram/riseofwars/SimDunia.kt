@@ -129,6 +129,17 @@ import kotlin.random.Random
  * para penyumbang menurut besar sumbangan pasukan
  * (penyumbang terbanyak menerima terbesar; terukur
  * rasio 0,42 vs teori 0,40 untuk sumbangan 60:90).
+ *
+ * Latih instan (RISE-WARS-V4.6, permintaan pengguna):
+ * menu ⚡ Latih Instan (tombol btnMenuD di panel
+ * kerajaan sendiri + tombol netral di dialog latih
+ * biasa) — prajurit LANGSUNG JADI masuk garnisun,
+ * biaya 3× (BIAYA_LATIH_INSTAN_PER_PRAJURIT = 3).
+ * Bot memakainya sebagai pembelian darurat saat
+ * kerajaannya diserang (10 rb prajurit, jeda 600
+ * tik). Dialog latih biasa kini menulis rincian
+ * antrean: jumlah prajurit belum jadi + perkiraan
+ * waktu selesainya.
  */
 class SimDunia {
 
@@ -361,6 +372,10 @@ class SimDunia {
 
         /** Tik terakhir kubu ini membentuk rally. */
         var tikRallyTerakhir: Long = -100_000L
+
+        /** Tik terakhir kubu ini membeli latih instan
+         *  darurat (v4.6). */
+        var tikLatihInstanTerakhir: Long = -100_000L
     }
 
     /** Semua konvoi yang sedang berjalan di peta (v4). */
@@ -719,6 +734,28 @@ class SimDunia {
     /** Latih pasukan pemain; false bila emas kurang. */
     fun latihPemain(jumlah: Long): Boolean =
         pesanLatih(pemainKubu(), jumlah)
+
+    /**
+     * LATIH INSTAN (v4.6, permintaan pengguna):
+     * prajurit langsung masuk garnisun detik ini juga,
+     * tanpa antre — biayanya 3× latihan biasa. Berlaku
+     * untuk pemain maupun bot. False bila kerajaan
+     * hancur / emas kurang / jumlah tidak sah.
+     */
+    fun latihInstan(kubu: Kubu, jumlah: Long): Boolean {
+        val k = kubu.kerajaan
+        if (k.hancur || jumlah <= 0L) return false
+        val biaya = jumlah *
+            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
+        if (kubu.emas < biaya) return false
+        kubu.emas -= biaya
+        k.garnisun += jumlah
+        return true
+    }
+
+    /** Latih instan pemain; false bila emas kurang. */
+    fun latihInstanPemain(jumlah: Long): Boolean =
+        latihInstan(pemainKubu(), jumlah)
 
     fun emasPemain(): Long = pemainKubu().emas
 
@@ -2288,6 +2325,16 @@ class SimDunia {
             if (k.hancur) {
                 if (p != null) aiLiar(p)
                 continue
+            }
+            // Latih INSTAN darurat bot (v4.6): kerajaan
+            // diserang dan emas cukup → beli 10 rb
+            // prajurit jadi seketika untuk bertahan
+            // (3× harga, jeda ±20 detik antar beli).
+            if (k.diserang && kubu.emas >= 30_000L &&
+                tick - kubu.tikLatihInstanTerakhir > 600L &&
+                latihInstan(kubu, 10_000L)
+            ) {
+                kubu.tikLatihInstanTerakhir = tick
             }
             // Ekonomi bot (v3): latih pasukan bila antrean
             // kosong dan emas lebih dari cukup.

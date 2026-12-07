@@ -126,6 +126,10 @@ object MesinPerang {
     /** Biaya melatih satu prajurit: 1 emas. */
     const val BIAYA_LATIH_PER_PRAJURIT = 1L
 
+    /** Biaya LATIH INSTAN per prajurit (v4.6): 3×
+     *  latihan biasa — langsung jadi tanpa antre. */
+    const val BIAYA_LATIH_INSTAN_PER_PRAJURIT = 3L
+
     /**
      * Satu UNIT latihan = 100 prajurit (seperti 1 lot =
      * 100 lembar di StockNext). Aturan pengguna: 1 unit
