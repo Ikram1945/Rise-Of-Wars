@@ -542,19 +542,19 @@ class RowGame : ApplicationAdapter() {
         val warna = warnaKubu[r.pembentuk]!!
         // Jumlah sosok sebanding sisa kolam: barisan
         // rally yang tergerus pertempuran terlihat
-        // menipis (v4.4).
-        val jumlah = (r.kolam / 2000L).toInt()
-            .coerceIn(6, 112)
+        // menipis (v4.4). Kisi 12 per baris, jarak 22 —
+        // sama dengan hitungan SimDunia.Rally.
+        val jumlah = r.jumlahSosok()
         val cosA = cos(r.arah)
         val sinA = sin(r.arah)
         val detail = kamera.zoom < 1.5f
-        val kolom = 10
-        val barisTotal = (jumlah + kolom - 1) / kolom
+        val kolom = 12
+        val barisTotal = r.jumlahBaris()
         for (i in 0 until jumlah) {
             val baris = i / kolom
             val kol = i % kolom
-            val lx = (kol - (kolom - 1) / 2f) * 23f
-            val ly = (baris - (barisTotal - 1) / 2f) * 23f
+            val lx = (kol - (kolom - 1) / 2f) * 22f
+            val ly = (baris - (barisTotal - 1) / 2f) * 22f
             var wx = r.x + (-sinA) * lx + cosA * ly
             var wy = r.y + cosA * lx + sinA * ly
             if (r.bergerak) {
@@ -591,7 +591,7 @@ class RowGame : ApplicationAdapter() {
             }
         }
         // Bendera di tengah barisan paling belakang.
-        val lyB = -((barisTotal - 1) / 2f) * 23f - 16f
+        val lyB = -((barisTotal - 1) / 2f) * 22f - 16f
         val bx = r.x + cosA * lyB
         val by = r.y + sinA * lyB
         renderer.color = Color.valueOf("#FFFFFF")

@@ -111,6 +111,14 @@ import kotlin.random.Random
  * slot label kini 12 konvoi + 2 rally, berprioritas
  * (milik pemain & rally dulu), dari satu helper
  * bersama penggambar & UI.
+ *
+ * Formasi menyusut (RISE-WARS-V4.4.1, laporan
+ * pengguna): blok prajurit yang tersisa kini
+ * DIPUSATKAN di titik pasukan (dulu menggumpal di
+ * baris belakang, depan kosong), dan jarak berhenti
+ * tempur mengikuti ukuran formasi kedua pihak —
+ * pasukan kecil bertarung rapat (terukur 105 → ±40),
+ * bukan melintasi ruang kosong.
  */
 class SimDunia {
 
@@ -306,6 +314,17 @@ class SimDunia {
         /** Sisa tik status bertarung (animasi serang
          *  barisan rally di penggambar). */
         var bertarungSisa: Int = 0
+
+        /** Jumlah sosok formasi tampil (12 per baris,
+         *  jarak 22 — diselaraskan penggambar). */
+        fun jumlahSosok(): Int =
+            (kolam / 2000L).toInt().coerceIn(6, 112)
+
+        fun jumlahBaris(): Int = (jumlahSosok() + 11) / 12
+
+        /** Jangkauan baris terdepan dari titik tengah. */
+        fun jangkauanDepan(): Float =
+            (jumlahBaris() - 1) * 11f
         fun namaTarget(): String =
             targetKerajaan?.kubu?.nama
                 ?: (targetKubuPasukan?.nama ?: "?")
@@ -1207,7 +1226,15 @@ class SimDunia {
             val jarakBerhenti = if (tk != null) {
                 JANGKAUAN_KERAJAAN - 24f
             } else {
-                JARAK_TEMPUR * 0.9f
+                // Mengikuti ukuran formasi kedua pihak
+                // (v4.4.1): rally yang menyusut berhenti
+                // lebih dekat ke pasukan target.
+                val depanTarget = tp?.pasukan
+                    ?.let { jangkauanDepan(it) } ?: 0f
+                min(
+                    JARAK_TEMPUR * 0.9f,
+                    r.jangkauanDepan() + depanTarget + 26f
+                )
             }
             r.bergerak = false
             if (jarak > jarakBerhenti && jarak > 0.01f) {
@@ -1644,7 +1671,19 @@ class SimDunia {
                 for (l in lawan) {
                     val sebelum = hypot(l.x - p.x, l.y - p.y)
                     val sesudah = hypot(l.x - nx, l.y - ny)
-                    if (sesudah < JARAK_TEMPUR * 0.82f &&
+                    // Jarak berhenti mengikuti ukuran
+                    // formasi kedua pihak (v4.4.1):
+                    // pasukan yang menyusut boleh maju
+                    // lebih dekat, supaya baris terdepan
+                    // kedua pihak benar-benar bersentuhan
+                    // — bukan bertarung melintasi ruang
+                    // kosong.
+                    val jarakMin = min(
+                        JARAK_TEMPUR * 0.82f,
+                        jangkauanDepan(p) +
+                            jangkauanDepan(l) + 26f
+                    )
+                    if (sesudah < jarakMin &&
                         sesudah < sebelum
                     ) {
                         tembus = true
@@ -2490,6 +2529,37 @@ class SimDunia {
             pr.tx = slotLokal[i].first
             pr.ty = slotLokal[i].second
         }
+        // Pusatkan blok yang tersisa di titik pasukan
+        // (v4.4.1): slot diisi dari baris belakang, jadi
+        // tanpa pemusatan ini pasukan yang menyusut
+        // menggumpal di belakang — baris depannya
+        // kosong dan ia tampak jauh dari musuh.
+        if (tersisa.isNotEmpty()) {
+            var mx = 0f
+            var my = 0f
+            for (pr in tersisa) {
+                mx += pr.tx
+                my += pr.ty
+            }
+            mx /= tersisa.size
+            my /= tersisa.size
+            for (pr in tersisa) {
+                pr.tx -= mx
+                pr.ty -= my
+            }
+        }
+    }
+
+    /**
+     * Jangkauan baris terdepan formasi dari titik
+     * tengah pasukan (untuk jarak berhenti tempur
+     * yang mengikuti ukuran formasi, v4.4.1).
+     */
+    private fun jangkauanDepan(p: PasukanLapangan): Float {
+        val hidup = p.prajurit.count { it.keadaan == HIDUP }
+        if (hidup <= 0) return 0f
+        val baris = (hidup + 5) / 6
+        return (baris - 1) * 13f
     }
 
     private fun kilatkan(p: PasukanLapangan) {
