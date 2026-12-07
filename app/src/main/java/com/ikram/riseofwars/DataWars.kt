@@ -36,7 +36,8 @@ object DataWars {
 
     fun adaKeadaan(): Boolean = keadaanTersimpan != null
 
-    /** Nama + warna (hex) sembilan pasukan AI. */
+    /** Nama + warna (hex) pasukan AI (49 sejak
+     *  v5.8: peta besar berisi 50 kerajaan). */
     val pasukanAI: List<Pair<String, String>> = listOf(
         "Legiun Garuda" to "#FF7043",
         "Batalyon Banteng" to "#EF5350",
@@ -52,7 +53,41 @@ object DataWars {
         "Pasukan Belantara" to "#33691E",
         "Pasukan Topan" to "#AD1457",
         "Legiun Keris" to "#00838F",
-        "Pasukan Wesi" to "#4E342E"
+        "Pasukan Wesi" to "#4E342E",
+        "Legiun Singa" to "#FF8A65",
+        "Batalyon Kobra" to "#7CB342",
+        "Pasukan Komodo" to "#827717",
+        "Kavaleri Hitam" to "#37474F",
+        "Legiun Matahari" to "#FFB300",
+        "Pasukan Bulan" to "#5C6BC0",
+        "Batalyon Bintang" to "#3949AB",
+        "Pasukan Ombak" to "#039BE5",
+        "Legiun Api" to "#D84315",
+        "Batalyon Es" to "#4DD0E1",
+        "Pasukan Gurun" to "#A1887F",
+        "Kavaleri Angin" to "#26C6DA",
+        "Legiun Hutan" to "#2E7D32",
+        "Pasukan Rawa" to "#558B2F",
+        "Batalyon Danau" to "#00897B",
+        "Pasukan Gunung" to "#6D4C41",
+        "Legiun Langit" to "#29B6F6",
+        "Batalyon Samudra" to "#0277BD",
+        "Pasukan Pasir" to "#BCAAA4",
+        "Kavaleri Kilat" to "#FFEE58",
+        "Legiun Besi" to "#78909C",
+        "Pasukan Emas" to "#FFD54F",
+        "Batalyon Perak" to "#B0BEC5",
+        "Pasukan Kristal" to "#80DEEA",
+        "Legiun Zamrud" to "#43A047",
+        "Batalyon Ruby" to "#C62828",
+        "Pasukan Safir" to "#1565C0",
+        "Kavaleri Topas" to "#FFA000",
+        "Legiun Opal" to "#7E57C2",
+        "Pasukan Meteor" to "#F4511E",
+        "Batalyon Komet" to "#8E24AA",
+        "Pasukan Aurora" to "#00ACC1",
+        "Legiun Senja" to "#FB8C00",
+        "Batalyon Fajar" to "#FFCA28"
     )
 
     const val WARNA_PEMAIN = "#42A5F5"

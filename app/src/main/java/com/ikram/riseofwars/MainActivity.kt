@@ -149,7 +149,7 @@ class MainActivity : AndroidApplication() {
             .setTitle("📖 Cara Bermain")
             .setMessage(
                 "Setiap pihak punya 🏰 KERAJAAN sendiri di peta " +
-                    "luas berisi 16 kerajaan. SEMUA saling serang — " +
+                    "luas berisi 50 kerajaan. SEMUA saling serang — " +
                     "tak ada teman.\n\n" +
                     "🖐️ SERET dari pasukanmu untuk bergerak. Seret " +
                     "tanah kosong untuk menggeser peta, cubit " +

@@ -151,6 +151,20 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.8 (RISE-WARS-V5.8, perintah pengguna):
+ * PETA RAKSASA — dunia 5.200 -> 12.000 dan
+ * kerajaan 16 -> 50 (pemain + 49 bot), benteng
+ * ditempatkan di kisi 7x8 berbenih dengan
+ * jarak antar tetangga >= ±1.060 (tidak
+ * berdekatan lagi); tambang 9 -> 25 (kisi 5x5
+ * berbenih, nama wilayah). TAMBANG EKSKLUSIF:
+ * satu tambang hanya boleh dikuasai SATU
+ * rombongan — rombongan musuh yang datang
+ * menyerangnya DI DALAM tambang, selama
+ * bertarung tak ada hasil, yang menang
+ * menguasai tambang & merampas saku yang
+ * kalah; bot memilih tambang bebas dulu.
+ *
  * v5.7 (RISE-WARS-V5.7, fitur pengguna): EVENT
  * MASA PERANG BERBAHAYA — pertempuran yang
  * mencapai tik 30.000 (±16,5 menit) mengakhiri
@@ -321,7 +335,7 @@ import kotlin.random.Random
 class SimDunia {
 
     companion object {
-        const val DUNIA = 5200f
+        const val DUNIA = 12000f
 
         /** Gaya main bot (v5): kepribadian strategi. */
         const val GAYA_SEIMBANG = 0
@@ -710,20 +724,73 @@ class SimDunia {
     /** Semua rally yang sedang aktif (v4.3). */
     val rallies = mutableListOf<Rally>()
 
-    /** Sembilan tambang tersebar di peta yang kini
-     *  lebih besar (v5): laju = koin per detik per
-     *  prajurit penambang. */
-    val tambangs: List<Tambang> = listOf(
-        Tambang(2600f, 2600f, 0.20f, "Tambang Agung"),
-        Tambang(3500f, 2600f, 0.10f, "Tambang Timur"),
-        Tambang(1700f, 2600f, 0.10f, "Tambang Barat"),
-        Tambang(2600f, 1700f, 0.05f, "Tambang Utara"),
-        Tambang(2600f, 3500f, 0.20f, "Tambang Selatan"),
-        Tambang(1000f, 1000f, 0.05f, "Tambang Barat Laut"),
-        Tambang(4200f, 1000f, 0.10f, "Tambang Timur Laut"),
-        Tambang(4200f, 4200f, 0.05f, "Tambang Tenggara"),
-        Tambang(1000f, 4200f, 0.10f, "Tambang Barat Daya")
-    )
+    /** 25 tambang (v5.8) dibuat prosedural dari
+     *  RNG BERBENIH di kisi 5x5 — posisinya harus
+     *  identik di setiap instance karena simpanan
+     *  merujuk tambang lewat indeks. Laju = koin
+     *  per detik per prajurit penambang. */
+    val tambangs: List<Tambang> = buatTambang()
+
+    private fun buatTambang(): List<Tambang> {
+        val rng = Random(555777L)
+        val lebar = DUNIA / 5f
+        val lajuList = listOf(
+            0.20f, 0.20f, 0.20f, 0.20f,
+            0.10f, 0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f, 0.10f,
+            0.05f, 0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f
+        ).shuffled(rng)
+        val hasil = mutableListOf<Tambang>()
+        val namaTerpakai = mutableMapOf<String, Int>()
+        var idx = 0
+        for (r in 0 until 5) {
+            for (c in 0 until 5) {
+                val x = ((c + 0.5f) * lebar +
+                    (rng.nextFloat() - 0.5f) * 900f)
+                    .coerceIn(300f, DUNIA - 300f)
+                val y = ((r + 0.5f) * lebar +
+                    (rng.nextFloat() - 0.5f) * 900f)
+                    .coerceIn(300f, DUNIA - 300f)
+                val diTengah =
+                    x in (DUNIA / 3f)..(DUNIA * 2f / 3f) &&
+                        y in (DUNIA / 3f)..(DUNIA * 2f / 3f)
+                var nama = if (diTengah) {
+                    "Tambang Agung"
+                } else {
+                    val ns = when {
+                        y < DUNIA / 3f -> "Utara"
+                        y > DUNIA * 2f / 3f -> "Selatan"
+                        else -> ""
+                    }
+                    val ew = when {
+                        x < DUNIA / 3f -> "Barat"
+                        x > DUNIA * 2f / 3f -> "Timur"
+                        else -> ""
+                    }
+                    val wilayah = listOf(ns, ew)
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" ")
+                    "Tambang " +
+                        wilayah.ifEmpty { "Tengah" }
+                }
+                val ke = (namaTerpakai[nama] ?: 0) + 1
+                namaTerpakai[nama] = ke
+                if (ke > 1) nama = "$nama $ke"
+                val laju = if (
+                    nama.startsWith("Tambang Agung")
+                ) {
+                    0.20f
+                } else {
+                    lajuList[idx]
+                }
+                hasil.add(Tambang(x, y, laju, nama))
+                idx++
+            }
+        }
+        return hasil
+    }
 
     /** Rombongan penambang yang sedang aktif. */
     val pasukanTambangs = mutableListOf<PasukanTambang>()
@@ -803,21 +870,50 @@ class SimDunia {
     var onSelesai: ((Boolean, Int) -> Unit)? = null
 
     init {
-        val tengah = DUNIA / 2f
-        val jari = 1900f
-        val totalAI = listOf(
-            90_000L, 100_000L, 120_000L, 140_000L, 150_000L,
-            180_000L, 190_000L, 220_000L, 230_000L, 260_000L,
-            270_000L, 310_000L, 330_000L, 350_000L, 380_000L
-        ).shuffled()
+        // Penempatan kerajaan (v5.8, perintah
+        // pengguna: 50 kerajaan & tidak berdekatan):
+        // kisi 7x8 sel di peta 12.000 dengan jitter
+        // dari RNG BERBENIH — tata letaknya IDENTIK
+        // di setiap instance SimDunia, wajib begitu
+        // karena posisi kerajaan tidak ikut
+        // tersimpan (yang tersimpan hanya indeks).
+        // Jarak antar benteng tetangga >= ±1.060.
+        val rngPosisi = Random(20261208L)
+        val lebarSel = DUNIA / 7f
+        val tinggiSel = DUNIA / 8f
+        val semuaSel = mutableListOf<Pair<Float, Float>>()
+        for (r in 0 until 8) {
+            for (c in 0 until 7) {
+                semuaSel.add(
+                    ((c + 0.5f) * lebarSel +
+                        (rngPosisi.nextFloat() - 0.5f) *
+                        440f) to
+                        ((r + 0.5f) * tinggiSel +
+                            (rngPosisi.nextFloat() - 0.5f) *
+                            440f)
+                )
+            }
+        }
+        val selPemain = semuaSel.minByOrNull {
+            hypot(
+                it.first - DUNIA / 2f,
+                it.second - DUNIA * 0.68f
+            )
+        }!!
+        semuaSel.remove(selPemain)
+        val selBot = semuaSel.shuffled(rngPosisi).take(49)
+        val totalAI = List(49) { i ->
+            90_000L + i * 6_100L
+        }.shuffled()
         // Kubu pemain: kerajaan di selatan. Modal
         // awal mengikuti PROFIL persisten (v5.1):
         // koin & pasukan sisa permainan sebelumnya
         // menjadi modal permainan ini; profil kosong/
         // terlalu kecil kembali ke paket pemula.
         val kubuPemain = Kubu(0, "Pasukanmu", DataWars.WARNA_PEMAIN, true)
-        kubuPemain.kerajaan =
-            Kerajaan(kubuPemain, tengah, tengah + jari)
+        kubuPemain.kerajaan = Kerajaan(
+            kubuPemain, selPemain.first, selPemain.second
+        )
         if (DataWars.profilAda &&
             DataWars.koinProfil >= 1_000L
         ) {
@@ -838,9 +934,7 @@ class SimDunia {
             totalPasukanAwal - kubuPemain.kerajaan.garnisun
         )
         DataWars.pasukanAI.forEachIndexed { i, (nama, hex) ->
-            val sudut = Math.toRadians((90.0 + (i + 1) * 22.5))
-            val kx = tengah + (jari * cos(sudut)).toFloat()
-            val ky = tengah + (jari * sin(sudut)).toFloat()
+            val (kx, ky) = selBot[i]
             val kubu = Kubu(i + 1, nama, hex, false)
             // Gaya main bot (v5) bergiliran: Barbar,
             // Bertahan, Licik, Seimbang, dst.
@@ -1969,6 +2063,39 @@ class SimDunia {
     fun rombonganTambang(kubu: Kubu): PasukanTambang? =
         pasukanTambangs.firstOrNull { it.pemilik === kubu }
 
+    /** Penguasa sebuah tambang (v5.8, aturan
+     *  pengguna): HANYA SATU rombongan boleh
+     *  menambang di satu tambang — yang pertama
+     *  tiba & sedang BEKERJA di sana. Rombongan
+     *  lain yang datang harus MEREBUTnya lewat
+     *  pertempuran di dalam tambang. */
+    fun penguasaTambang(t: Tambang): PasukanTambang? =
+        pasukanTambangs.firstOrNull {
+            !it.musnah && it.tambang === t &&
+                it.status == TAMBANG_KERJA
+        }
+
+    /** Tambang sedang diperebutkan? (ada rombongan
+     *  musuh yang sama-sama BEKERJA di sana —
+     *  selama bertarung tak ada yang menambang.) */
+    fun tambangDiperebutkan(t: Tambang): Boolean {
+        val diSini = pasukanTambangs.filter {
+            !it.musnah && it.tambang === t &&
+                it.status == TAMBANG_KERJA
+        }
+        for (a in diSini) {
+            for (b in diSini) {
+                if (a !== b &&
+                    a.pemilik !== b.pemilik &&
+                    !beraliansi(a.pemilik, b.pemilik)
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     /**
      * Kirim [jumlah] prajurit dari garnisun [kubu]
      * untuk menambang di [tambang]. Maksimal satu
@@ -2045,7 +2172,43 @@ class SimDunia {
                         pt.status = TAMBANG_KERJA
                         pt.x = pt.tambang.x
                         pt.y = pt.tambang.y
-                        if (pt.pemilik.pemain) {
+                        // Tambang sudah dikuasai
+                        // rombongan LAIN? (v5.8) Yang
+                        // baru datang menyerangnya di
+                        // dalam tambang — pemenang
+                        // yang menguasai tambang.
+                        val penguasa =
+                            pasukanTambangs.firstOrNull {
+                                it !== pt && !it.musnah &&
+                                    it.tambang === pt.tambang &&
+                                    it.status == TAMBANG_KERJA &&
+                                    it.pemilik !== pt.pemilik &&
+                                    !beraliansi(
+                                        it.pemilik, pt.pemilik
+                                    )
+                            }
+                        if (penguasa != null) {
+                            if (pt.pemilik.pemain) {
+                                catatPeristiwa(
+                                    "⚔️ Rombonganmu tiba " +
+                                        "di " + pt.tambang.nama +
+                                        " — tambangnya " +
+                                        "dikuasai " +
+                                        penguasa.pemilik.nama +
+                                        "! Pertempuran " +
+                                        "memperebutkannya " +
+                                        "dimulai!"
+                                )
+                            } else if (penguasa.pemilik.pemain) {
+                                catatPeristiwa(
+                                    "⚔️ Rombongan " +
+                                        pt.pemilik.nama +
+                                        " menyerang " +
+                                        "penambangmu di " +
+                                        pt.tambang.nama + "!"
+                                )
+                            }
+                        } else if (pt.pemilik.pemain) {
                             catatPeristiwa(
                                 "⛏️ Rombonganmu mulai " +
                                     "menambang di " +
@@ -2058,9 +2221,30 @@ class SimDunia {
                     }
                 }
                 TAMBANG_KERJA -> {
-                    pt.saku += pt.tambang.laju *
-                        pt.kolam * (33f / 1000f)
-                    if (pt.saku >= pt.kapasitas()) {
+                    // Eksklusivitas tambang (v5.8):
+                    // hanya PENGUASA tambang yang
+                    // menambang, dan selama tambang
+                    // diperebutkan (bertarung) tak
+                    // ada hasil sama sekali.
+                    if (penguasaTambang(pt.tambang) === pt &&
+                        !tambangDiperebutkan(pt.tambang)
+                    ) {
+                        pt.saku += pt.tambang.laju *
+                            pt.kolam * (33f / 1000f)
+                    }
+                    // Saku penuh -> pulang, KECUALI
+                    // tambang sedang diperebutkan
+                    // (v5.8): pertempuran di dalam
+                    // tambang berjalan sampai ada
+                    // yang hancur atau dipanggil
+                    // pulang pemiliknya — kapasitas
+                    // saku menyusut karena korban
+                    // tempur, dan tanpa pengecualian
+                    // ini pihak yang kalah selalu
+                    // kabur duluan sebelum kalah.
+                    if (pt.saku >= pt.kapasitas() &&
+                        !tambangDiperebutkan(pt.tambang)
+                    ) {
                         pt.saku = pt.kapasitas().toFloat()
                         pt.status = TAMBANG_PULANG
                         if (pt.pemilik.pemain) {
@@ -3414,6 +3598,8 @@ class SimDunia {
         val deltaTambang = mutableMapOf<PasukanTambang, Long>()
         val penyerangTambang =
             mutableMapOf<PasukanTambang, List<PasukanLapangan>>()
+        val penyerangPartai =
+            mutableMapOf<PasukanTambang, List<PasukanTambang>>()
         for (pt in pasukanTambangs) {
             if (pt.musnah) continue
             val penyerang = kubus
@@ -3446,6 +3632,40 @@ class SimDunia {
                 pt.pemilik.totalMembunuh += balasan
                 deltaPasukan[a] =
                     (deltaPasukan[a] ?: 0L) + balasan
+            }
+        }
+        // Perebutan tambang (v5.8, aturan pengguna):
+        // rombongan-rombongan MUSUH yang sama-sama
+        // BEKERJA di tambang yang sama SALING SERANG
+        // di dalam tambang — tambang hanya boleh
+        // dikuasai satu rombongan, yang menanglah
+        // yang menambang.
+        for (tmb in tambangs) {
+            val diSini = pasukanTambangs.filter {
+                !it.musnah && it.tambang === tmb &&
+                    it.status == TAMBANG_KERJA
+            }
+            if (diSini.size < 2) continue
+            for (pt in diSini) {
+                val lawan = diSini.filter {
+                    it !== pt &&
+                        it.pemilik !== pt.pemilik &&
+                        !beraliansi(it.pemilik, pt.pemilik)
+                }
+                if (lawan.isEmpty()) continue
+                penyerangPartai[pt] = lawan
+                val jumlahPenyerang = lawan.size +
+                    (penyerangTambang[pt]?.size ?: 0)
+                for (l in lawan) {
+                    val dmg = MesinPerang.korban(
+                        l.kolam, 1f, multAkhir,
+                        jumlahPenyerang,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+                    l.pemilik.totalMembunuh += dmg
+                    deltaTambang[pt] =
+                        (deltaTambang[pt] ?: 0L) + dmg
+                }
             }
         }
         // Rally (v4.3): pasukan gabungan yang sudah
@@ -3620,6 +3840,8 @@ class SimDunia {
                 val rampasan = pt.sakuBulat()
                 val penyerang =
                     penyerangTambang[pt].orEmpty()
+                val lawanPartai =
+                    penyerangPartai[pt].orEmpty()
                 if (rampasan > 0L &&
                     penyerang.isNotEmpty()
                 ) {
@@ -3632,6 +3854,25 @@ class SimDunia {
                             "${perampas.kubu.nama} (🪙 " +
                             MesinPerang.formatAngka(rampasan) +
                             ")!"
+                    )
+                } else if (lawanPartai.isNotEmpty()) {
+                    // Kalah oleh rombongan lain di
+                    // dalam tambang (v5.8): pemenang
+                    // menguasai tambang; rampasan
+                    // sakunya (bila ada) jadi milik
+                    // pemilik rombongan pemenang.
+                    val pemenang =
+                        lawanPartai.maxByOrNull {
+                            it.kolam
+                        }!!
+                    if (rampasan > 0L) {
+                        pemenang.pemilik.emas += rampasan
+                    }
+                    catatPeristiwa(
+                        "⛏️⚔️ Rombongan " +
+                            "${pt.pemilik.nama} kalah di " +
+                            "${pt.tambang.nama} — tambang " +
+                            "dikuasai ${pemenang.pemilik.nama}!"
                     )
                 } else if (pt.pemilik.pemain) {
                     catatPeristiwa(
@@ -4078,9 +4319,21 @@ class SimDunia {
             } else if (k.garnisun >= 45_000L &&
                 tick - kubu.tikTambangTerakhir > 900L
             ) {
-                val terdekat = tambangs.minByOrNull {
-                    hypot(it.x - k.x, it.y - k.y)
-                }
+                // Bot memilih tambang BEBAS terdekat
+                // dulu (v5.8); tambang yang sedang
+                // dikuasai rombongan lain hanya jadi
+                // pilihan terakhir (merebutnya lewat
+                // pertempuran di dalam tambang).
+                val terdekat =
+                    tambangs.filter { t ->
+                        penguasaTambang(t) == null ||
+                            penguasaTambang(t)?.pemilik ===
+                            kubu
+                    }.minByOrNull {
+                        hypot(it.x - k.x, it.y - k.y)
+                    } ?: tambangs.minByOrNull {
+                        hypot(it.x - k.x, it.y - k.y)
+                    }
                 if (terdekat != null) {
                     kirimTambang(kubu, terdekat, 20_000L)
                 }

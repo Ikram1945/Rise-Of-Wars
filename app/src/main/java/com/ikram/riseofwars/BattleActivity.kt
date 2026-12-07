@@ -836,6 +836,29 @@ class BattleActivity : AndroidApplication() {
                 " / " +
                 MesinPerang.formatAngka(pt.kapasitas())
         }
+        // Status penguasaan tambang (v5.8): satu
+        // tambang hanya untuk SATU rombongan.
+        val penguasa = sim.penguasaTambang(t)
+        if (sim.tambangDiperebutkan(t)) {
+            info += "\n⚔️ SEDANG DIPEREBUTKAN di " +
+                "dalam tambang — tak ada yang bisa " +
+                "menambang selama pertempuran!"
+        } else if (penguasa != null) {
+            info += if (penguasa.pemilik === pemain) {
+                "\n👑 Tambang ini MILIKMU — " +
+                    "rombonganmulah yang menambang."
+            } else {
+                "\n👑 Dikuasai " +
+                    penguasa.pemilik.nama +
+                    " — kirim rombonganmu untuk " +
+                    "MEREBUTnya: rombonganmu akan " +
+                    "menyerangnya di dalam tambang, " +
+                    "yang menang yang menambang."
+            }
+        } else {
+            info += "\n🆓 Tambang bebas — belum " +
+                "ada yang menambang di sini."
+        }
         val rombonganku = sim.rombonganTambang(pemain)
         if (rombonganku != null &&
             rombonganku.tambang !== t
