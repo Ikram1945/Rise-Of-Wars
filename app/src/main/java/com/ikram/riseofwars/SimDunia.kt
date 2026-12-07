@@ -151,6 +151,15 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.5.1 (RISE-WARS-V5.5.1, perbaikan): SEMUA
+ * label info (benteng/pasukan/rally/dll) kosong
+ * di HP — buatLabel() di BattleActivity masih
+ * membuat 2 label per kubu sementara
+ * posisiLabel() kini mengeluarkan 3 (infantri,
+ * berkuda, kerajaan); penjaga ukuran di
+ * segarkanLabel menolak menggambar bila jumlah
+ * tak sama. Kini 3 per kubu di kedua sisi.
+ *
  * v5.5 (RISE-WARS-V5.5, fitur pengguna +
  * perbaikan crash): PASUKAN BERKUDA — tiap
  * kerajaan kini bisa mengeluarkan DUA pasukan

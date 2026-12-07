@@ -974,11 +974,15 @@ class BattleActivity : AndroidApplication() {
         }
     }
 
-    /** 20 label: per kubu satu label pasukan + satu kerajaan. */
+    /** Label per kubu: infantri + BERKUDA + kerajaan
+     *  (v5.5: TIGA per kubu — jumlahnya HARUS sama
+     *  dengan yang dikeluarkan RowGame.posisiLabel(),
+     *  kalau tidak segarkanLabel menolak menggambar
+     *  semuanya dan semua label jadi kosong). */
     private fun buatLabel() {
         val lapisan = findViewById<FrameLayout>(R.id.lapisanLabel)
         for (kubu in game.sim.kubus) {
-            repeat(2) { j ->
+            repeat(3) { j ->
                 val tv = TextView(this)
                 tv.setBackgroundResource(R.drawable.bg_label)
                 tv.setTextColor(Color.parseColor("#FFFFFF"))
@@ -986,10 +990,10 @@ class BattleActivity : AndroidApplication() {
                 tv.gravity = Gravity.CENTER
                 tv.setPadding(10, 4, 10, 4)
                 tv.visibility = View.GONE
-                tv.tag = if (j == 0) {
-                    "pasukan:${kubu.indeks}"
-                } else {
-                    "kerajaan:${kubu.indeks}"
+                tv.tag = when (j) {
+                    0 -> "pasukan:${kubu.indeks}"
+                    1 -> "kuda:${kubu.indeks}"
+                    else -> "kerajaan:${kubu.indeks}"
                 }
                 lapisan.addView(
                     tv,
@@ -1121,9 +1125,16 @@ class BattleActivity : AndroidApplication() {
             segarkanPanelTambang()
         }
         // Label-label mengikuti posisi dunia pasukan/kerajaan.
+        // Gambar sebanyak yang tersedia di KEDUA sisi
+        // (v5.5.1): dulu penjaga "ukuran harus sama
+        // persis" membuat SEMUA label kosong total
+        // saat jumlahnya meleset — kini selisih hanya
+        // memotong label terakhir, tidak semuanya.
         val posisi = game.posisiLabel()
-        if (posisi.size == labelViews.size) {
-            for ((i, info) in posisi.withIndex()) {
+        val jumlahLabel = min(posisi.size, labelViews.size)
+        if (jumlahLabel > 0) {
+            for (i in 0 until jumlahLabel) {
+                val info = posisi[i]
                 val tv = labelViews[i]
                 if (!info.tampil) {
                     tv.visibility = View.GONE
