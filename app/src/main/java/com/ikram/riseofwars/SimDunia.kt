@@ -151,6 +151,28 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5 (RISE-WARS-V5, perintah pengguna): (1) bot
+ * membeli latih instan juga untuk EKSPANSI/
+ * penyerangan (ambang & jeda per gaya; Bertahan
+ * khusus darurat); (2) BRANKAS di semua kerajaan —
+ * level 1 melindungi 20 rb emas dari jarahan, tiap
+ * level ×5 (maks Lv 5), upgrade berbayar (ke Lv 2:
+ * 50 rb); jarahan pengepungan & rally hanya
+ * menyentuh emas di atas brankas (rampasan kastil
+ * roboh tidak dilindungi); bot ikut meng-upgrade;
+ * tombol 🏰 baru membuka panel kerajaan pemain,
+ * tombol D panelnya kini Upgrade Brankas (latih
+ * instan tetap ada di panel latih); (3) panel klik
+ * kerajaan menampilkan 💀 total gugur & ⚔️ total
+ * membunuh (bunuhan dibatasi korban yang benar-
+ * benar ada) + 🎭 gaya main bot; (4) PETA 5200,
+ * 15 bot (16 kerajaan), gaya main Barbar/Bertahan/
+ * Licik/Seimbang yang mengubah ambang keluar,
+ * keberanian berburu & mengepung, penerimaan
+ * aliansi, belanja instan & upgrade brankas;
+ * render sudah memilah yang tampil di layar saja
+ * (terlihat()) sehingga penambahan ini ringan.
+ *
  * Sistem TAMBANG (RISE-WARS-V4.8, sistem baru dari
  * pengguna): 8 tambang tersebar di peta (kelas hasil
  * 0,20/0,10/0,05 koin per detik per prajurit —
@@ -175,7 +197,19 @@ import kotlin.random.Random
 class SimDunia {
 
     companion object {
-        const val DUNIA = 3600f
+        const val DUNIA = 5200f
+
+        /** Gaya main bot (v5): kepribadian strategi. */
+        const val GAYA_SEIMBANG = 0
+        const val GAYA_BARBAR = 1
+        const val GAYA_BERTAHAN = 2
+        const val GAYA_LICIK = 3
+
+        /** Brankas (v5): level 1 melindungi 20 rb emas
+         *  dari jarahan; tiap level ×5 kapasitas,
+         *  maksimum level 5. */
+        const val BRANKAS_AWAL = 20_000L
+        const val BRANKAS_MAKS_LEVEL = 5
         const val JARAK_TEMPUR = 128f
         const val JANGKAUAN_KERAJAAN = 300f
         const val JARAK_MASUK = 260f
@@ -289,6 +323,9 @@ class SimDunia {
     ) {
         var hp: Long = HP_KERAJAAN
         var garnisun: Long = 0L
+
+        /** Level brankas kerajaan ini (v5). */
+        var levelBrankas: Int = 1
         var hancur: Boolean = false
         var diserang: Boolean = false
 
@@ -466,6 +503,22 @@ class SimDunia {
         /** Tik terakhir kubu ini mengirim rombongan
          *  tambang (v4.8). */
         var tikTambangTerakhir: Long = -100_000L
+
+        /** Gaya main (v5): untuk bot; pemain seimbang. */
+        var gayaMain: Int = GAYA_SEIMBANG
+
+        /** Statistik perang (v5): total pasukan kubu
+         *  ini yang gugur & total musuh yang dibunuh. */
+        var totalMati: Long = 0L
+        var totalMembunuh: Long = 0L
+
+        /** Nama gaya main untuk tampilan panel. */
+        fun namaGaya(): String = when (gayaMain) {
+            GAYA_BARBAR -> "Barbar"
+            GAYA_BERTAHAN -> "Bertahan"
+            GAYA_LICIK -> "Licik"
+            else -> "Seimbang"
+        }
     }
 
     /** Semua konvoi yang sedang berjalan di peta (v4). */
@@ -474,17 +527,19 @@ class SimDunia {
     /** Semua rally yang sedang aktif (v4.3). */
     val rallies = mutableListOf<Rally>()
 
-    /** Delapan tambang tersebar di peta (v4.8):
-     *  laju = koin per detik per prajurit penambang. */
+    /** Sembilan tambang tersebar di peta yang kini
+     *  lebih besar (v5): laju = koin per detik per
+     *  prajurit penambang. */
     val tambangs: List<Tambang> = listOf(
-        Tambang(1800f, 1800f, 0.20f, "Tambang Agung"),
-        Tambang(2450f, 1800f, 0.10f, "Tambang Timur"),
-        Tambang(1150f, 1800f, 0.10f, "Tambang Barat"),
-        Tambang(1800f, 1150f, 0.05f, "Tambang Utara"),
-        Tambang(1800f, 2450f, 0.20f, "Tambang Selatan"),
-        Tambang(700f, 700f, 0.05f, "Tambang Barat Laut"),
-        Tambang(2900f, 700f, 0.10f, "Tambang Timur Laut"),
-        Tambang(2900f, 2900f, 0.05f, "Tambang Tenggara")
+        Tambang(2600f, 2600f, 0.20f, "Tambang Agung"),
+        Tambang(3500f, 2600f, 0.10f, "Tambang Timur"),
+        Tambang(1700f, 2600f, 0.10f, "Tambang Barat"),
+        Tambang(2600f, 1700f, 0.05f, "Tambang Utara"),
+        Tambang(2600f, 3500f, 0.20f, "Tambang Selatan"),
+        Tambang(1000f, 1000f, 0.05f, "Tambang Barat Laut"),
+        Tambang(4200f, 1000f, 0.10f, "Tambang Timur Laut"),
+        Tambang(4200f, 4200f, 0.05f, "Tambang Tenggara"),
+        Tambang(1000f, 4200f, 0.10f, "Tambang Barat Daya")
     )
 
     /** Rombongan penambang yang sedang aktif. */
@@ -550,10 +605,11 @@ class SimDunia {
 
     init {
         val tengah = DUNIA / 2f
-        val jari = 1250f
+        val jari = 1900f
         val totalAI = listOf(
-            90_000L, 120_000L, 150_000L, 190_000L, 230_000L,
-            270_000L, 310_000L, 350_000L, 380_000L
+            90_000L, 100_000L, 120_000L, 140_000L, 150_000L,
+            180_000L, 190_000L, 220_000L, 230_000L, 260_000L,
+            270_000L, 310_000L, 330_000L, 350_000L, 380_000L
         ).shuffled()
         // Kubu pemain: kerajaan di selatan.
         val kubuPemain = Kubu(0, "Pasukanmu", DataWars.WARNA_PEMAIN, true)
@@ -563,10 +619,18 @@ class SimDunia {
         kubus.add(kubuPemain)
         deploy(kubuPemain, 160_000L)
         DataWars.pasukanAI.forEachIndexed { i, (nama, hex) ->
-            val sudut = Math.toRadians((126.0 + i * 36.0))
+            val sudut = Math.toRadians((90.0 + (i + 1) * 22.5))
             val kx = tengah + (jari * cos(sudut)).toFloat()
             val ky = tengah + (jari * sin(sudut)).toFloat()
             val kubu = Kubu(i + 1, nama, hex, false)
+            // Gaya main bot (v5) bergiliran: Barbar,
+            // Bertahan, Licik, Seimbang, dst.
+            kubu.gayaMain = when (i % 4) {
+                0 -> GAYA_BARBAR
+                1 -> GAYA_BERTAHAN
+                2 -> GAYA_LICIK
+                else -> GAYA_SEIMBANG
+            }
             kubu.kerajaan = Kerajaan(
                 kubu,
                 kx.coerceIn(200f, DUNIA - 200f),
@@ -864,6 +928,69 @@ class SimDunia {
     fun latihInstanPemain(jumlah: Long): Boolean =
         latihInstan(pemainKubu(), jumlah)
 
+    // ===== Brankas (v5) =====
+
+    /** Emas yang dilindungi brankas [kubu]: jarahan
+     *  tak bisa menyentuh emas sampai batas ini. */
+    fun kapasitasBrankas(kubu: Kubu): Long {
+        var k = BRANKAS_AWAL
+        repeat(kubu.kerajaan.levelBrankas - 1) { k *= 5L }
+        return k
+    }
+
+    /** Emas [kubu] yang bisa dijarah (di atas brankas). */
+    fun emasTerjarah(kubu: Kubu): Long =
+        (kubu.emas - kapasitasBrankas(kubu))
+            .coerceAtLeast(0L)
+
+    /** Biaya naik ke level berikutnya; null = maks. */
+    fun biayaUpgradeBrankas(kubu: Kubu): Long? {
+        val lv = kubu.kerajaan.levelBrankas
+        if (lv >= BRANKAS_MAKS_LEVEL) return null
+        var k = BRANKAS_AWAL
+        repeat(lv) { k *= 5L }
+        return k / 2L
+    }
+
+    /** Naikkan level brankas [kubu]; false bila maks
+     *  atau emas kurang. */
+    fun upgradeBrankas(kubu: Kubu): Boolean {
+        val biaya = biayaUpgradeBrankas(kubu)
+            ?: return false
+        if (kubu.kerajaan.hancur || kubu.emas < biaya) {
+            return false
+        }
+        kubu.emas -= biaya
+        kubu.kerajaan.levelBrankas++
+        if (kubu.pemain) {
+            catatPeristiwa(
+                "🛡️ Brankasmu naik ke level " +
+                    "${kubu.kerajaan.levelBrankas} " +
+                    "(melindungi 🪙 " +
+                    MesinPerang.formatAngka(
+                        kapasitasBrankas(kubu)
+                    ) + ")"
+            )
+        }
+        return true
+    }
+
+    /** Upgrade brankas pemain; teks gagal atau null. */
+    fun pemainUpgradeBrankas(): String? {
+        val pemain = pemainKubu()
+        val biaya = biayaUpgradeBrankas(pemain)
+            ?: return "Brankasmu sudah level maksimum"
+        if (pemain.emas < biaya) {
+            return "Emasmu kurang (butuh 🪙 " +
+                MesinPerang.formatAngka(biaya) + ")"
+        }
+        return if (upgradeBrankas(pemain)) {
+            null
+        } else {
+            "Upgrade brankas gagal"
+        }
+    }
+
     // ===== Tambang (v4.8) =====
 
     /** Rombongan tambang aktif milik [kubu] (maks 1). */
@@ -1059,8 +1186,21 @@ class SimDunia {
         }
         val a = totalKekuatan(penawar)
         val b = totalKekuatan(penerima)
-        return a >= b || penerima.kerajaan.diserang ||
-            (daftarSekutu(penerima).isEmpty() && a * 2L >= b)
+        // Penilaian menurut gaya penerima (v5): Barbar
+        // angkuh (hanya menerima yang jauh lebih kuat),
+        // Bertahan mudah menerima sekutu.
+        return when (penerima.gayaMain) {
+            GAYA_BARBAR ->
+                a * 5L >= b * 6L ||
+                    penerima.kerajaan.diserang
+            GAYA_BERTAHAN ->
+                a * 3L >= b || penerima.kerajaan.diserang ||
+                    daftarSekutu(penerima).isEmpty()
+            else ->
+                a >= b || penerima.kerajaan.diserang ||
+                    (daftarSekutu(penerima).isEmpty() &&
+                        a * 2L >= b)
+        }
     }
 
     /**
@@ -2083,6 +2223,16 @@ class SimDunia {
                     p.kolam, multMom, multAkhir, sasaran.size,
                     Random.nextDouble(0.75, 1.25)
                 )
+                // Statistik membunuh (v5): untuk target
+                // kerajaan, bunuhan dibatasi prajurit
+                // yang benar-benar ada di dalamnya.
+                p.kubu.totalMembunuh += if (
+                    s is Kerajaan
+                ) {
+                    min(dmg, s.garnisun + s.tamuTotal())
+                } else {
+                    dmg
+                }
                 when (s) {
                     is PasukanLapangan -> {
                         deltaPasukan[s] =
@@ -2099,9 +2249,11 @@ class SimDunia {
                         deltaHp[s] = (deltaHp[s] ?: 0L) + chip
                         // JARAHAN (v3): sebagian harta korban
                         // mengalir ke penyerang saat itu juga.
+                        // Brankas (v5): hanya emas DI ATAS
+                        // perlindungan brankas yang terjarah.
                         val dapat = min(
                             MesinPerang.jarahan(dmg + chip),
-                            s.kubu.emas
+                            emasTerjarah(s.kubu)
                         )
                         if (dapat > 0L) {
                             s.kubu.emas -= dapat
@@ -2134,6 +2286,10 @@ class SimDunia {
                     poolDef, 1f, multAkhir, penyerang.size,
                     Random.nextDouble(0.75, 1.25)
                 )
+                // Statistik membunuh (v5): tembakan
+                // kastil dihitung sebagai bunuhan kubu
+                // pemilik kastil.
+                kubu.totalMembunuh += dmg
                 deltaPasukan[a] = (deltaPasukan[a] ?: 0L) + dmg
                 proyektils.add(
                     Proyektil(k.x, k.y - 40f, a.x, a.y, 0, true)
@@ -2166,16 +2322,20 @@ class SimDunia {
             if (penyerang.isEmpty()) continue
             penyerangKonvoi[kv] = penyerang
             for (a in penyerang) {
-                deltaKonvoi[kv] = (deltaKonvoi[kv] ?: 0L) +
-                    MesinPerang.korban(
-                        a.kolam, 1f, multAkhir, penyerang.size,
-                        Random.nextDouble(0.75, 1.25)
-                    )
-                deltaPasukan[a] = (deltaPasukan[a] ?: 0L) +
-                    MesinPerang.korban(
-                        kv.kolam, 1f, multAkhir, penyerang.size,
-                        Random.nextDouble(0.75, 1.25)
-                    )
+                val keKonvoi = MesinPerang.korban(
+                    a.kolam, 1f, multAkhir, penyerang.size,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                a.kubu.totalMembunuh += keKonvoi
+                deltaKonvoi[kv] =
+                    (deltaKonvoi[kv] ?: 0L) + keKonvoi
+                val balasan = MesinPerang.korban(
+                    kv.kolam, 1f, multAkhir, penyerang.size,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                kv.dari.totalMembunuh += balasan
+                deltaPasukan[a] =
+                    (deltaPasukan[a] ?: 0L) + balasan
             }
         }
         // Pasukan tambang (v4.8): musuh di dekatnya
@@ -2201,19 +2361,22 @@ class SimDunia {
             if (penyerang.isEmpty()) continue
             penyerangTambang[pt] = penyerang
             for (a in penyerang) {
+                val keTambang = MesinPerang.korban(
+                    a.kolam, 1f, multAkhir,
+                    penyerang.size,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                a.kubu.totalMembunuh += keTambang
                 deltaTambang[pt] =
-                    (deltaTambang[pt] ?: 0L) +
-                    MesinPerang.korban(
-                        a.kolam, 1f, multAkhir,
-                        penyerang.size,
-                        Random.nextDouble(0.75, 1.25)
-                    )
-                deltaPasukan[a] = (deltaPasukan[a] ?: 0L) +
-                    MesinPerang.korban(
-                        pt.kolam, 1f, multAkhir,
-                        penyerang.size,
-                        Random.nextDouble(0.75, 1.25)
-                    )
+                    (deltaTambang[pt] ?: 0L) + keTambang
+                val balasan = MesinPerang.korban(
+                    pt.kolam, 1f, multAkhir,
+                    penyerang.size,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                pt.pemilik.totalMembunuh += balasan
+                deltaPasukan[a] =
+                    (deltaPasukan[a] ?: 0L) + balasan
             }
         }
         // Rally (v4.3): pasukan gabungan yang sudah
@@ -2249,17 +2412,21 @@ class SimDunia {
                         (r.x + a.x) / 2f, (r.y + a.y) / 2f
                     )
                 }
-                deltaPasukan[a] = (deltaPasukan[a] ?: 0L) +
-                    MesinPerang.korban(
-                        r.kolam, 1f, multAkhir, lawanRally,
-                        Random.nextDouble(0.75, 1.25)
-                    )
-                deltaRally[r] = (deltaRally[r] ?: 0L) +
-                    MesinPerang.korban(
-                        a.kolam, 1f, multAkhir,
-                        (terlibat[a]?.size ?: 0) + 1,
-                        Random.nextDouble(0.75, 1.25)
-                    )
+                val kePasukan = MesinPerang.korban(
+                    r.kolam, 1f, multAkhir, lawanRally,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                r.pembentuk.totalMembunuh += kePasukan
+                deltaPasukan[a] =
+                    (deltaPasukan[a] ?: 0L) + kePasukan
+                val keRally = MesinPerang.korban(
+                    a.kolam, 1f, multAkhir,
+                    (terlibat[a]?.size ?: 0) + 1,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                a.kubu.totalMembunuh += keRally
+                deltaRally[r] =
+                    (deltaRally[r] ?: 0L) + keRally
                 proyektils.add(
                     Proyektil(r.x, r.y, a.x, a.y, 0, false)
                 )
@@ -2269,6 +2436,8 @@ class SimDunia {
                     r.kolam, 1f, multAkhir, lawanRally,
                     Random.nextDouble(0.75, 1.25)
                 )
+                r.pembentuk.totalMembunuh +=
+                    min(dmg, tk.garnisun + tk.tamuTotal())
                 deltaGarnisun[tk] =
                     (deltaGarnisun[tk] ?: 0L) + dmg
                 val chip = MesinPerang.damageHpKerajaan(
@@ -2279,7 +2448,7 @@ class SimDunia {
                 deltaHp[tk] = (deltaHp[tk] ?: 0L) + chip
                 val dapat = min(
                     MesinPerang.jarahan(dmg + chip),
-                    tk.kubu.emas
+                    emasTerjarah(tk.kubu)
                 )
                 if (dapat > 0L) {
                     tk.kubu.emas -= dapat
@@ -2294,12 +2463,14 @@ class SimDunia {
                     Proyektil(r.x, r.y, tk.x, tk.y, 0, false)
                 )
                 // Tembakan balik kastil ke rally.
-                deltaRally[r] = (deltaRally[r] ?: 0L) +
-                    MesinPerang.korban(
-                        poolPertahananTotal(tk), 1f,
-                        multAkhir, 1,
-                        Random.nextDouble(0.75, 1.25)
-                    )
+                val tembakBalik = MesinPerang.korban(
+                    poolPertahananTotal(tk), 1f,
+                    multAkhir, 1,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                tk.kubu.totalMembunuh += tembakBalik
+                deltaRally[r] =
+                    (deltaRally[r] ?: 0L) + tembakBalik
                 proyektils.add(
                     Proyektil(
                         tk.x, tk.y - 40f, r.x, r.y, 0, true
@@ -2310,6 +2481,8 @@ class SimDunia {
         // Terapkan semua delta sekaligus (adil, tanpa urutan).
         for ((p, d) in deltaPasukan) {
             if (p.musnah) continue
+            // Statistik kematian (v5): kerugian nyata.
+            p.kubu.totalMati += min(d, p.kolam)
             p.kolam = max(0L, p.kolam - d)
             if (p.kolam == 0L) {
                 musnahkanPasukan(p, lolos = false)
@@ -2327,6 +2500,7 @@ class SimDunia {
         }
         // Terapkan kerusakan konvoi + rampasan bila hancur.
         for ((kv, d) in deltaKonvoi) {
+            kv.dari.totalMati += min(d, kv.kolam)
             kv.kolam = max(0L, kv.kolam - d)
             if (kv.kolam == 0L && !kv.musnah) {
                 kv.musnah = true
@@ -2359,6 +2533,7 @@ class SimDunia {
         // Terapkan kerusakan rombongan tambang.
         for ((pt, d) in deltaTambang) {
             if (pt.musnah) continue
+            pt.pemilik.totalMati += min(d, pt.kolam)
             pt.kolam = max(0L, pt.kolam - d)
             if (pt.kolam == 0L) {
                 pt.musnah = true
@@ -2388,6 +2563,7 @@ class SimDunia {
         }
         // Terapkan kerusakan rally.
         for ((r, d) in deltaRally) {
+            r.pembentuk.totalMati += min(d, r.kolam)
             r.kolam = max(0L, r.kolam - d)
             if (r.kolam == 0L && rallies.contains(r)) {
                 rallies.remove(r)
@@ -2426,9 +2602,15 @@ class SimDunia {
         var terpakai = 0L
         for (g in k.tamu) {
             val bagian = d * g.kolam / total
+            val hilang = min(bagian, g.kolam)
+            // Statistik kematian (v5): kontingen yang
+            // gugur dihitung sebagai kematian pemiliknya.
+            g.pemilik.totalMati += hilang
             g.kolam = max(0L, g.kolam - bagian)
             terpakai += bagian
         }
+        val hilangGarnisun = min(d - terpakai, k.garnisun)
+        k.kubu.totalMati += hilangGarnisun
         k.garnisun = max(0L, k.garnisun - (d - terpakai))
         val itT = k.tamu.iterator()
         while (itT.hasNext()) {
@@ -2655,6 +2837,49 @@ class SimDunia {
             ) {
                 kubu.tikLatihInstanTerakhir = tick
             }
+            // Latih instan EKSPANSI bot (v5, perintah
+            // pengguna): bukan hanya darurat — bot yang
+            // kaya membelanjakan emasnya untuk pasukan
+            // instan demi ekspansi/penyerangan. Ambang
+            // & jeda menurut gaya main; Bertahan tidak
+            // melakukannya (instannya khusus darurat).
+            if (!k.diserang &&
+                tick - kubu.tikLatihInstanTerakhir >
+                when (kubu.gayaMain) {
+                    GAYA_BARBAR -> 1_200L
+                    GAYA_LICIK -> 2_400L
+                    GAYA_SEIMBANG -> 3_000L
+                    else -> Long.MAX_VALUE / 2L
+                }
+            ) {
+                val ambang = when (kubu.gayaMain) {
+                    GAYA_BARBAR -> 60_000L
+                    GAYA_LICIK -> 90_000L
+                    GAYA_SEIMBANG -> 120_000L
+                    else -> Long.MAX_VALUE
+                }
+                if (kubu.emas >= ambang &&
+                    latihInstan(kubu, 10_000L)
+                ) {
+                    kubu.tikLatihInstanTerakhir = tick
+                }
+            }
+            // Upgrade BRANKAS bot (v5): bila emas yang
+            // terekspos melebihi perlindungan dan masih
+            // ada sisa cadangan menurut gaya mainnya.
+            val biayaBrankas = biayaUpgradeBrankas(kubu)
+            if (biayaBrankas != null &&
+                emasTerjarah(kubu) > 0L &&
+                kubu.emas - biayaBrankas >=
+                kapasitasBrankas(kubu) +
+                when (kubu.gayaMain) {
+                    GAYA_BERTAHAN -> 10_000L
+                    GAYA_BARBAR -> 60_000L
+                    else -> 30_000L
+                }
+            ) {
+                upgradeBrankas(kubu)
+            }
             // Tambang bot (v4.8): panggil pulang
             // rombongannya bila kerajaannya diserang;
             // kirim rombongan baru ke tambang terdekat
@@ -2706,8 +2931,15 @@ class SimDunia {
                     continue
                 }
                 // Tak ada pasukan di luar: keluar bila cukup
-                // kuat dan kerajaan sedang aman.
-                if (k.garnisun >= 55_000L &&
+                // kuat dan kerajaan sedang aman. Ambang
+                // menurut gaya (v5): Barbar cepat keluar,
+                // Bertahan menimbun garnisun.
+                val ambangKeluar = when (kubu.gayaMain) {
+                    GAYA_BARBAR -> 35_000L
+                    GAYA_BERTAHAN -> 85_000L
+                    else -> 55_000L
+                }
+                if (k.garnisun >= ambangKeluar &&
                     penyerangKerajaan.isEmpty()
                 ) {
                     keluarKerajaan(kubu)
@@ -2772,10 +3004,28 @@ class SimDunia {
                 .filter {
                     !it.musnah && !beraliansi(it.kubu, kubu)
                 }
+            // Keberanian & jangkauan berburu menurut
+            // gaya (v5): Barbar berani melawan yang
+            // lebih besar dari jauh, Bertahan hanya
+            // yang dekat & lemah, Licik hanya yang
+            // jauh lebih lemah.
+            val faktorBerani = when (kubu.gayaMain) {
+                GAYA_BARBAR -> 1.3
+                GAYA_BERTAHAN -> 0.7
+                GAYA_LICIK -> 0.6
+                else -> 1.0
+            }
+            val jangkauBerburu = when (kubu.gayaMain) {
+                GAYA_BARBAR -> 2200f
+                GAYA_BERTAHAN -> 900f
+                GAYA_LICIK -> 1800f
+                else -> 1500f
+            }
             val mangsa = musuhLapangan
                 .filter {
-                    it.kolam < p.kolam * 1.0 &&
-                        hypot(it.x - p.x, it.y - p.y) < 1500f
+                    it.kolam < p.kolam * faktorBerani &&
+                        hypot(it.x - p.x, it.y - p.y) <
+                        jangkauBerburu
                 }
                 .minByOrNull { hypot(it.x - p.x, it.y - p.y) }
             if (mangsa != null) {
@@ -2785,6 +3035,12 @@ class SimDunia {
             }
             // …atau kepung kerajaan terlemah yang sanggup
             // ditembus (pertahanannya < 85% kekuatan kita).
+            val faktorKepung = when (kubu.gayaMain) {
+                GAYA_BARBAR -> 1.25
+                GAYA_BERTAHAN -> 0.8
+                GAYA_LICIK -> 0.7
+                else -> 1.0
+            }
             val kerajaanMangsa = kubus
                 .filter {
                     it !== kubu && !it.kerajaan.hancur &&
@@ -2792,7 +3048,8 @@ class SimDunia {
                 }
                 .map { it.kerajaan }
                 .filter {
-                    poolPertahananTotal(it) < p.kolam * 1.0
+                    poolPertahananTotal(it) <
+                        p.kolam * faktorKepung
                 }
                 .minByOrNull {
                     poolPertahananTotal(it)

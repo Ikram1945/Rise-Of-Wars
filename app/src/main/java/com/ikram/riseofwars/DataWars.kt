@@ -31,7 +31,13 @@ object DataWars {
         "Pasukan Petir" to "#FDD835",
         "Batalyon Rajawali" to "#EC407A",
         "Pasukan Naga" to "#66BB6A",
-        "Legiun Badai" to "#26A69A"
+        "Legiun Badai" to "#26A69A",
+        "Kavaleri Baja" to "#90A4AE",
+        "Legiun Bayangan" to "#5E35B1",
+        "Pasukan Belantara" to "#33691E",
+        "Pasukan Topan" to "#AD1457",
+        "Legiun Keris" to "#00838F",
+        "Pasukan Wesi" to "#4E342E"
     )
 
     const val WARNA_PEMAIN = "#42A5F5"

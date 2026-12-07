@@ -119,6 +119,12 @@ class BattleActivity : AndroidApplication() {
         tvInfo = findViewById(R.id.tvInfoBattle)
         tvPeringatan = findViewById(R.id.tvPeringatan)
         btnMasuk = findViewById(R.id.btnMasuk)
+        findViewById<Button>(R.id.btnKerajaan)
+            .setOnClickListener {
+                // Tombol kerajaan pemain (v5): buka menu
+                // kerajaanmu sendiri (berisi brankas).
+                bukaPanelKerajaan(0)
+            }
         btnKeluar = findViewById(R.id.btnKeluar)
         btnLatih = findViewById(R.id.btnLatih)
         panelKerajaan = findViewById(R.id.panelKerajaan)
@@ -682,16 +688,19 @@ class BattleActivity : AndroidApplication() {
                     continue
                 }
                 tv.visibility = View.VISIBLE
-                if (i >= 20) {
+                // Batas label kubu kini dinamis: jumlah
+                // kubu bertambah di v5 (16 kerajaan).
+                val batasKubu = sim.kubus.size * 2
+                if (i >= batasKubu) {
                     // Label konvoi & rally: daftarnya dari
                     // helper yang sama dengan penggambar,
                     // jadi teks selalu menempel di unit
                     // yang benar (v4.4).
-                    tv.text = if (i >= 34) {
+                    tv.text = if (i >= batasKubu + 14) {
                         // Label rombongan tambang (v4.8):
                         // isi saku mereka saat ini.
                         val pt = sim.tambangUntukLabel()
-                            .getOrNull(i - 34)
+                            .getOrNull(i - batasKubu - 14)
                         if (pt == null) {
                             ""
                         } else {
@@ -703,9 +712,9 @@ class BattleActivity : AndroidApplication() {
                                     pt.kapasitas()
                                 )
                         }
-                    } else if (i >= 32) {
+                    } else if (i >= batasKubu + 12) {
                         val r = sim.rallyUntukLabel()
-                            .getOrNull(i - 32)
+                            .getOrNull(i - batasKubu - 12)
                         if (r == null) {
                             ""
                         } else if (r.meluncur) {
@@ -721,7 +730,7 @@ class BattleActivity : AndroidApplication() {
                         }
                     } else {
                         val kv = sim.konvoiUntukLabel()
-                            .getOrNull(i - 20)
+                            .getOrNull(i - batasKubu)
                         if (kv == null) {
                             ""
                         } else {
@@ -921,6 +930,32 @@ class BattleActivity : AndroidApplication() {
                     .coerceAtLeast(0) +
                 " dtk"
         }
+        // Statistik perang + gaya main + brankas (v5,
+        // permintaan pengguna: tampil di menu klik
+        // kerajaan player maupun bot).
+        info += "\n💀 Gugur: " +
+            MesinPerang.formatAngka(target.totalMati) +
+            " • ⚔️ Membunuh: " +
+            MesinPerang.formatAngka(target.totalMembunuh)
+        if (!target.pemain) {
+            info += "\n🎭 Gaya: ${target.namaGaya()}"
+        }
+        info += "\n🛡️ Brankas Lv " +
+            "${k.levelBrankas} — melindungi 🪙 " +
+            MesinPerang.formatAngka(
+                sim.kapasitasBrankas(target)
+            ) +
+            if (target.pemain) {
+                val biaya = sim.biayaUpgradeBrankas(target)
+                if (biaya != null) {
+                    " • naik level: 🪙 " +
+                        MesinPerang.formatAngka(biaya)
+                } else {
+                    " • MAKS"
+                }
+            } else {
+                ""
+            }
         tvMenuInfo.text = info
         when {
             target.pemain -> {
@@ -949,8 +984,26 @@ class BattleActivity : AndroidApplication() {
                     btnMenuC, "🎖️ Latih"
                 ) { bukaPanelLatih(false) }
                 aksiMenuD = aturTombolMenu(
-                    btnMenuD, "⚡ Latih Instan"
-                ) { bukaPanelLatih(true) }
+                    btnMenuD,
+                    if (sim.biayaUpgradeBrankas(target) !=
+                        null
+                    ) {
+                        "🛡️ Upgrade Brankas"
+                    } else {
+                        "🛡️ Brankas MAKS"
+                    }
+                ) {
+                    val gagal = sim.pemainUpgradeBrankas()
+                    if (gagal != null) {
+                        kabarToast(gagal)
+                    } else {
+                        kabarToast(
+                            "🛡️ Brankas naik ke Lv " +
+                                "${target.kerajaan.levelBrankas}!"
+                        )
+                    }
+                    segarkanPanel()
+                }
             }
             sim.adaPermintaanDari(indeks) -> {
                 aksiMenuA = aturTombolMenu(

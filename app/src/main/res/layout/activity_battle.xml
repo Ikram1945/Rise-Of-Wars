@@ -579,6 +579,18 @@
         android:orientation="vertical">
 
         <Button
+            android:id="@+id/btnKerajaan"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_tombol_apung"
+            android:backgroundTint="@null"
+            android:padding="0dp"
+            android:text="🏰"
+            android:textAllCaps="false"
+            android:textSize="17sp" />
+
+        <Button
             android:id="@+id/btnMasuk"
             android:layout_width="46dp"
             android:layout_height="46dp"
