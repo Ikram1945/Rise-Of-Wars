@@ -42,6 +42,14 @@ Rise of Kingdoms. Simulasi murni Kotlin, render GPU dengan
   **konvoi ber-HP** yang bisa diserang musuh di jalan.
   HP kerajaan pulih perlahan selama tidak diserang.
   Layar pertempuran tampil **landscape**.
+- **🛡️ Kontingen bantuan (v4.1):** pasukan yang masuk
+  kerajaan sekutu menetap sebagai pasukan bantuan —
+  tetap milik pengirimnya, ikut bertarung & berkurang
+  proporsional saat kerajaan itu diserang, dan bisa
+  **ditarik pulang** dengan sisa selamatnya. Tombol
+  MASUK/KELUAR **kontekstual**: hanya muncul saat
+  pasukan dekat kerajaan atau ada yang bisa ditarik.
+  Kirim emas hanya ke sekutu, lewat menu kerajaannya.
 
 ## Struktur
 

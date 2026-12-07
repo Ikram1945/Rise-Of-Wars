@@ -112,6 +112,7 @@
 
             <Button
                 android:id="@+id/btnMasuk"
+                android:visibility="gone"
                 android:textAllCaps="false"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
@@ -127,6 +128,7 @@
 
             <Button
                 android:id="@+id/btnKeluar"
+                android:visibility="gone"
                 android:textAllCaps="false"
                 android:layout_width="0dp"
                 android:layout_height="48dp"

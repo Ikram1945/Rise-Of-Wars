@@ -100,7 +100,10 @@ class BattleActivity : AndroidApplication() {
             }
         }
         btnKeluar.setOnClickListener {
-            if (!game.sim.perintahKeluarPemain()) {
+            val sim = game.sim
+            if (sim.kontingenPemain() != null) {
+                sim.perintahTarikKontingenPemain()
+            } else if (!sim.perintahKeluarPemain()) {
                 Toast.makeText(
                     this,
                     "Tak ada garnisun yang bisa keluar",
@@ -221,9 +224,36 @@ class BattleActivity : AndroidApplication() {
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"
         val kerajaanPemain = sim.pemainKubu().kerajaan
-        btnMasuk.isEnabled = sim.pemainBisaMasuk() ||
-            sim.pemainBisaMasukSekutu()
-        btnKeluar.isEnabled = sim.pemainBisaKeluar()
+        // Tombol konteks (v4.1): MASUK/KELUAR hanya
+        // MUNCUL saat relevan — bukan nongkrong terus.
+        // MASUK muncul bila pasukanmu dekat kerajaanmu
+        // atau kerajaan sekutu; KELUAR/TARIK muncul bila
+        // ada garnisun yang bisa dikeluarkan atau
+        // kontingen bantuan yang bisa ditarik pulang.
+        val bisaMasukSendiri = sim.pemainBisaMasuk()
+        val bisaMasukSekutu = sim.pemainBisaMasukSekutu()
+        btnMasuk.visibility =
+            if (bisaMasukSendiri || bisaMasukSekutu) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        btnMasuk.text =
+            if (bisaMasukSendiri) "🏰 MASUK" else "🤝 MASUK"
+        val kontingen = sim.kontingenPemain()
+        btnKeluar.visibility =
+            if (kontingen != null || sim.pemainBisaKeluar()) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        btnKeluar.text =
+            if (kontingen != null) {
+                "↩️ TARIK " +
+                    MesinPerang.formatAngka(kontingen.kolam)
+            } else {
+                "⚔️ KELUAR"
+            }
         // Umpan notifikasi ala RoK (v4): tiga kabar
         // terakhir bertumpuk, bukan satu baris berganti.
         if (sim.nomorPeristiwa != nomorPeristiwaTerakhir) {
@@ -284,7 +314,9 @@ class BattleActivity : AndroidApplication() {
                             "\nHP " +
                             MesinPerang.formatAngka(k.hp) +
                             " • 👥 " +
-                            MesinPerang.formatAngka(k.garnisun) +
+                            MesinPerang.formatAngka(
+                                k.garnisun + k.tamuTotal()
+                            ) +
                             "\n🪙 " +
                             MesinPerang.formatAngka(kubu.emas)
                     }

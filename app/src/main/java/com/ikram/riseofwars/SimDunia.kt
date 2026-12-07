@@ -57,6 +57,17 @@ import kotlin.random.Random
  * pasukan bisa masuk kerajaan sekutu, dan kiriman
  * emas/pasukan berjalan sebagai KONVOI ber-HP yang
  * bisa diserang musuh di tengah jalan.
+ *
+ * KONTINGEN TAMU (RISE-WARS-V4.1, koreksi pengguna):
+ * pasukan
+ * yang masuk kerajaan sekutu TIDAK melebur — ia
+ * menetap sebagai pasukan bantuan milik pengirimnya,
+ * ikut bertarung & berkurang secara proporsional saat
+ * kerajaan itu diserang, dan bisa ditarik pulang
+ * (yang kembali hanya sisa selamatnya), persis
+ * bantuan di Rise of Kingdoms. Tombol MASUK/KELUAR
+ * di layar kini kontekstual: hanya muncul saat
+ * relevan (dekat kerajaan / ada yang bisa ditarik).
  */
 class SimDunia {
 
@@ -155,7 +166,24 @@ class SimDunia {
 
         /** Kabar "sekutu diserang" sudah dikirim episode ini. */
         var waspadaTerkirim: Boolean = false
+
+        /**
+         * Pasukan bantuan TAMU yang menetap di kerajaan
+         * ini (v4.1): tetap milik pengirimnya, ikut
+         * bertarung & berkurang saat kerajaan diserang,
+         * dan bisa ditarik pulang dengan sisa selamatnya.
+         */
+        val tamu = mutableListOf<KontingenTamu>()
+
+        fun tamuTotal(): Long = tamu.sumOf { it.kolam }
     }
+
+    /** Kontingen bantuan yang menetap di kerajaan sekutu. */
+    class KontingenTamu(
+        val pemilik: Kubu,
+        val tuanRumah: Kerajaan,
+        var kolam: Long
+    )
 
     /**
      * Unit konvoi (v4): rombongan berjalan dari kerajaan
@@ -191,6 +219,10 @@ class SimDunia {
 
         /** Tik terakhir kubu ini mengirim bantuan sekutu. */
         var tikBantuanTerakhir: Long = -100_000L
+
+        /** Kontingennku yang sedang menetap di kerajaan
+         *  sekutu (null = tidak ada). */
+        var kontingen: KontingenTamu? = null
     }
 
     /** Semua konvoi yang sedang berjalan di peta (v4). */
@@ -301,7 +333,16 @@ class SimDunia {
 
     /** Buat pasukan lapangan untuk kubu dari garnisunnya. */
     private fun deploy(kubu: Kubu, jumlah: Long) {
-        val k = kubu.kerajaan
+        deployDi(kubu, jumlah, kubu.kerajaan)
+    }
+
+    /** Seperti deploy, tapi lahir di sisi kerajaan jangkar
+     *  tertentu (mis. kontingen yang ditarik pulang lahir
+     *  di kerajaan tempat ia menetap). */
+    private fun deployDi(
+        kubu: Kubu, jumlah: Long, jangkar: Kerajaan
+    ) {
+        val k = jangkar
         // Lahir di sisi kerajaan yang menghadap pusat peta.
         val sudut = atan2(DUNIA / 2f - k.y, DUNIA / 2f - k.x)
         val x = (k.x + cos(sudut) * 230f).coerceIn(100f, DUNIA - 100f)
@@ -748,17 +789,54 @@ class SimDunia {
         }
     }
 
-    /** Pasukan lapangan melebur ke garnisun SEKUTU:
-     *  menghadang & memperkuat pertahanannya. */
+    /**
+     * Pasukan lapangan MENETAP di kerajaan sekutu sebagai
+     * kontingen tamu (v4.1, ala bantuan RoK): TIDAK
+     * melebur ke garnisun tuan rumah — ia tetap milik
+     * pengirimnya, ikut bertarung & berkurang saat
+     * kerajaan itu diserang, dan bisa ditarik pulang
+     * dengan sisa selamatnya.
+     */
     private fun masukKerajaanSekutu(kubu: Kubu, tuan: Kubu) {
         val p = kubu.pasukan ?: return
-        tuan.kerajaan.garnisun += p.kolam
+        if (kubu.kontingen != null) return
+        val g = KontingenTamu(kubu, tuan.kerajaan, p.kolam)
+        tuan.kerajaan.tamu.add(g)
+        kubu.kontingen = g
         kubu.pasukan = null
         catatPeristiwa(
-            "🤝 ${kubu.nama} masuk membantu kerajaan " +
+            "🤝 ${kubu.nama} menetap membantu kerajaan " +
                 tuan.nama
         )
     }
+
+    /** Tarik pulang kontingen yang menetap di sekutu:
+     *  sisa selamatnya keluar lagi sebagai pasukan
+     *  lapangan di sisi kerajaan tempat ia menetap. */
+    private fun keluarDariKerajaanSekutu(kubu: Kubu): Boolean {
+        val g = kubu.kontingen ?: return false
+        g.tuanRumah.tamu.remove(g)
+        kubu.kontingen = null
+        if (g.kolam > 0L && kubu.pasukan == null) {
+            deployDi(kubu, g.kolam, g.tuanRumah)
+            catatPeristiwa(
+                "↩️ ${kubu.nama} menarik pasukannya dari " +
+                    g.tuanRumah.kubu.nama
+            )
+        }
+        return true
+    }
+
+    fun kontingenPemain(): KontingenTamu? =
+        pemainKubu().kontingen
+
+    fun perintahTarikKontingenPemain(): Boolean =
+        keluarDariKerajaanSekutu(pemainKubu())
+
+    /** Kekuatan pertahanan total sebuah kerajaan:
+     *  garnisun + semua kontingen tamu + senjata bawaan. */
+    fun poolPertahananTotal(k: Kerajaan): Long =
+        MesinPerang.poolPertahanan(k.garnisun + k.tamuTotal())
 
     /** Sekutu terdekat yang kerajaannya dalam jangkauan
      *  masuk pasukan pemain, bila ada. */
@@ -1047,7 +1125,8 @@ class SimDunia {
                         deltaGarnisun[s] =
                             (deltaGarnisun[s] ?: 0L) + dmg
                         val chip = MesinPerang.damageHpKerajaan(
-                            p.kolam, multAkhir, s.garnisun <= 0L,
+                            p.kolam, multAkhir,
+                            s.garnisun + s.tamuTotal() <= 0L,
                             Random.nextDouble(0.85, 1.15)
                         )
                         deltaHp[s] = (deltaHp[s] ?: 0L) + chip
@@ -1082,7 +1161,7 @@ class SimDunia {
                         JANGKAUAN_KERAJAAN
                 }
             if (penyerang.isEmpty()) continue
-            val poolDef = MesinPerang.poolPertahanan(k.garnisun)
+            val poolDef = poolPertahananTotal(k)
             for (a in penyerang) {
                 val dmg = MesinPerang.korban(
                     poolDef, 1f, multAkhir, penyerang.size,
@@ -1143,7 +1222,7 @@ class SimDunia {
             }
         }
         for ((k, d) in deltaGarnisun) {
-            k.garnisun = max(0L, k.garnisun - d)
+            terapkanDamageGarnisun(k, d)
         }
         for ((k, d) in deltaHp) {
             if (k.hancur) continue
@@ -1194,6 +1273,40 @@ class SimDunia {
             }
         }
         cekKaburSemua(terlibat)
+    }
+
+    /**
+     * Bagi kerusakan garnisun secara proporsional antara
+     * garnisun tuan rumah dan kontingen-kontingen tamu
+     * (v4.1): semua yang bertahan ikut berkurang sesuai
+     * porsi kekuatannya; sisa pembulatan ditanggung tuan
+     * rumah. Tamu yang habis gugur di tempat.
+     */
+    private fun terapkanDamageGarnisun(k: Kerajaan, d: Long) {
+        if (d <= 0L) return
+        val total = k.garnisun + k.tamuTotal()
+        if (total <= 0L) return
+        var terpakai = 0L
+        for (g in k.tamu) {
+            val bagian = d * g.kolam / total
+            g.kolam = max(0L, g.kolam - bagian)
+            terpakai += bagian
+        }
+        k.garnisun = max(0L, k.garnisun - (d - terpakai))
+        val itT = k.tamu.iterator()
+        while (itT.hasNext()) {
+            val g = itT.next()
+            if (g.kolam <= 0L) {
+                itT.remove()
+                if (g.pemilik.kontingen === g) {
+                    g.pemilik.kontingen = null
+                }
+                catatPeristiwa(
+                    "💥 Pasukan bantuan ${g.pemilik.nama} " +
+                        "musnah di ${k.kubu.nama}!"
+                )
+            }
+        }
     }
 
     private fun rekrutmen() {
@@ -1275,6 +1388,25 @@ class SimDunia {
         }
         konvois.removeAll {
             it.dari === k.kubu || it.tujuan === k
+        }
+        // Kontingen tamu di kerajaan yang runtuh ikut
+        // lenyap; kontingen MILIK kubu yang runtuh (yang
+        // sedang menetap di kerajaan lain) juga bubar.
+        for (g in k.tamu) {
+            if (g.pemilik.kontingen === g) {
+                g.pemilik.kontingen = null
+            }
+            if (g.pemilik.pemain || k.kubu.pemain) {
+                catatPeristiwa(
+                    "💥 Pasukan bantuan ${g.pemilik.nama} " +
+                        "lenyap bersama ${k.kubu.nama}!"
+                )
+            }
+        }
+        k.tamu.clear()
+        k.kubu.kontingen?.let { g ->
+            g.tuanRumah.tamu.remove(g)
+            k.kubu.kontingen = null
         }
         // RAMPASAN RUNTUHAN (v3): separuh harta korban
         // dibagi rata para penyerang yang masih berada di
@@ -1384,6 +1516,19 @@ class SimDunia {
                         JANGKAUAN_KERAJAAN + 60f
                 }
             if (p == null) {
+                // Sedang menetap di kerajaan sekutu (v4.1):
+                // tarik pulang bila kerajaan sendiri diserang,
+                // atau tuan rumah sudah aman & waktunya pergi.
+                val g = kubu.kontingen
+                if (g != null) {
+                    if (k.diserang ||
+                        (!g.tuanRumah.diserang &&
+                            Random.nextFloat() < 0.05f)
+                    ) {
+                        keluarDariKerajaanSekutu(kubu)
+                    }
+                    continue
+                }
                 // Tak ada pasukan di luar: keluar bila cukup
                 // kuat dan kerajaan sedang aman.
                 if (k.garnisun >= 55_000L &&
@@ -1471,11 +1616,10 @@ class SimDunia {
                 }
                 .map { it.kerajaan }
                 .filter {
-                    MesinPerang.poolPertahanan(it.garnisun) <
-                        p.kolam * 1.0
+                    poolPertahananTotal(it) < p.kolam * 1.0
                 }
                 .minByOrNull {
-                    MesinPerang.poolPertahanan(it.garnisun)
+                    poolPertahananTotal(it)
                 }
             if (kerajaanMangsa != null) {
                 p.sasaranKerajaan = kerajaanMangsa

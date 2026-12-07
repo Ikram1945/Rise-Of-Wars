@@ -130,9 +130,16 @@ class MainActivity : AppCompatActivity() {
                     "🐫 KONVOI: kiriman emas & bantuan berjalan " +
                     "di peta sebagai rombongan ber-HP — musuh " +
                     "di jalan bisa menghancurkannya dan " +
-                    "merampas emasnya. Pasukanmu juga bisa " +
-                    "MASUK kerajaan sekutu untuk membantunya " +
-                    "bertahan.\n\n" +
+                    "merampas emasnya. Kirim emas HANYA bisa " +
+                    "ke sekutu, lewat menu kerajaannya.\n\n" +
+                    "🛡️ PASUKAN BANTUAN: pasukanmu bisa MASUK " +
+                    "kerajaan sekutu dan MENETAP di sana — " +
+                    "tetap milikmu, ikut bertarung & berkurang " +
+                    "saat kerajaan itu diserang, dan bisa kau " +
+                    "TARIK pulang dengan sisa selamatnya. " +
+                    "Tombol MASUK/KELUAR hanya muncul saat " +
+                    "pasukanmu dekat kerajaan atau ada yang " +
+                    "bisa ditarik.\n\n" +
                     "☠️ Pasukan lapangan musnah BUKAN kekalahan — " +
                     "keluarkan garnisunmu lagi. Tapi kerajaan " +
                     "HANCUR = tersingkir.\n\n" +
