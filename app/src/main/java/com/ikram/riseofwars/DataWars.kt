@@ -21,6 +21,21 @@ object DataWars {
     /** Kemenangan tercepat (detik), 0 = belum pernah menang. */
     var menangTercepat: Int = 0
 
+    /** Profil persisten pemain (v5.1): koin & pasukan
+     *  yang IKUT terus dari permainan ke permainan —
+     *  menang atau kalah, jumlah terakhirlah yang
+     *  tampil di menu utama dan menjadi modal awal
+     *  permainan berikutnya. */
+    var koinProfil: Long = 0L
+    var pasukanProfil: Long = 0L
+    var profilAda: Boolean = false
+
+    /** Keadaan pertempuran yang belum selesai (teks
+     *  serialisasi SimDunia) untuk MUAT ULANG. */
+    var keadaanTersimpan: String? = null
+
+    fun adaKeadaan(): Boolean = keadaanTersimpan != null
+
     /** Nama + warna (hex) sembilan pasukan AI. */
     val pasukanAI: List<Pair<String, String>> = listOf(
         "Legiun Garuda" to "#FF7043",
@@ -62,6 +77,10 @@ object DataWars {
         totalMenang = p.getInt("totalMenang", 0)
         peringkatTerbaik = p.getInt("peringkatTerbaik", 0)
         menangTercepat = p.getInt("menangTercepat", 0)
+        koinProfil = p.getLong("koinProfil", 0L)
+        pasukanProfil = p.getLong("pasukanProfil", 0L)
+        profilAda = p.getBoolean("profilAda", false)
+        keadaanTersimpan = p.getString("keadaan", null)
     }
 
     fun simpan(c: Context) {
@@ -70,6 +89,14 @@ object DataWars {
         e.putInt("totalMenang", totalMenang)
         e.putInt("peringkatTerbaik", peringkatTerbaik)
         e.putInt("menangTercepat", menangTercepat)
+        e.putLong("koinProfil", koinProfil)
+        e.putLong("pasukanProfil", pasukanProfil)
+        e.putBoolean("profilAda", profilAda)
+        if (keadaanTersimpan != null) {
+            e.putString("keadaan", keadaanTersimpan)
+        } else {
+            e.remove("keadaan")
+        }
         e.apply()
     }
 }

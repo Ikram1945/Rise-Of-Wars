@@ -151,6 +151,24 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.1 (RISE-WARS-V5.1, perbaikan pengguna):
+ * upgrade brankas & latih pasukan PINDAH dari
+ * profil kerajaan ke MENU KERAJAAN melayang baru
+ * (tombol 🏰; panel latih menjadi Menu Kerajaan
+ * berisi brankas + latih); ikon 🎖️ melayang
+ * dihapus; profil kerajaan pemain hanya info +
+ * Masuk/Keluar. SIMPAN & MUAT ULANG: keadaan
+ * pertempuran utuh diserialisasi (serialisasi()/
+ * muatDari()) — keluar di tengah permainan lalu
+ * kembali = kerajaan persis seperti terakhir;
+ * menu utama menampilkan tombol MUAT ULANG selama
+ * ada permainan belum selesai (belum bisa mulai
+ * baru), kini LANDSCAPE, dan menampilkan daftar
+ * 🪙 koin & 👥 pasukan PROFIL pemain yang ikut
+ * terus antarpermainan (menang/kalah sama) dan
+ * menjadi modal awal permainan berikutnya
+ * (lantai pemula 25 rb/210 rb bila profil kosong).
+ *
  * v5 (RISE-WARS-V5, perintah pengguna): (1) bot
  * membeli latih instan juga untuk EKSPANSI/
  * penyerangan (ambang & jeda per gaya; Bertahan
@@ -611,13 +629,33 @@ class SimDunia {
             180_000L, 190_000L, 220_000L, 230_000L, 260_000L,
             270_000L, 310_000L, 330_000L, 350_000L, 380_000L
         ).shuffled()
-        // Kubu pemain: kerajaan di selatan.
+        // Kubu pemain: kerajaan di selatan. Modal
+        // awal mengikuti PROFIL persisten (v5.1):
+        // koin & pasukan sisa permainan sebelumnya
+        // menjadi modal permainan ini; profil kosong/
+        // terlalu kecil kembali ke paket pemula.
         val kubuPemain = Kubu(0, "Pasukanmu", DataWars.WARNA_PEMAIN, true)
         kubuPemain.kerajaan =
             Kerajaan(kubuPemain, tengah, tengah + jari)
-        kubuPemain.kerajaan.garnisun = 50_000L
+        if (DataWars.profilAda &&
+            DataWars.koinProfil >= 1_000L
+        ) {
+            kubuPemain.emas = DataWars.koinProfil
+        }
+        val totalPasukanAwal = if (DataWars.profilAda &&
+            DataWars.pasukanProfil >= 10_000L
+        ) {
+            DataWars.pasukanProfil
+        } else {
+            210_000L
+        }
+        kubuPemain.kerajaan.garnisun =
+            totalPasukanAwal * 50_000L / 210_000L
         kubus.add(kubuPemain)
-        deploy(kubuPemain, 160_000L)
+        deploy(
+            kubuPemain,
+            totalPasukanAwal - kubuPemain.kerajaan.garnisun
+        )
         DataWars.pasukanAI.forEachIndexed { i, (nama, hex) ->
             val sudut = Math.toRadians((90.0 + (i + 1) * 22.5))
             val kx = tengah + (jari * cos(sudut)).toFloat()
@@ -989,6 +1027,331 @@ class SimDunia {
         } else {
             "Upgrade brankas gagal"
         }
+    }
+
+    // ===== Simpan & Muat Ulang (v5.1) =====
+    // Seluruh keadaan pertempuran ditulis sebagai
+    // teks baris per baris (rujukan antarobjek menjadi
+    // indeks kubu) supaya permainan yang belum
+    // selesai bisa dilanjutkan persis dari titik
+    // terakhir pemain keluar.
+
+    fun serialisasi(): String {
+        val sb = StringBuilder()
+        sb.append("ROW1\n")
+        sb.append("TIK|").append(tick).append('\n')
+        sb.append("TOTALAWAL|").append(totalAwalSemua)
+            .append('\n')
+        sb.append("PERISTIWA|").append(nomorPeristiwa)
+            .append('|')
+            .append(
+                peristiwa.replace("|", "/")
+                    .replace("\n", " ")
+            )
+            .append('\n')
+        for (kubu in kubus) {
+            sb.append("KUBU|").append(kubu.indeks)
+                .append('|').append(kubu.emas)
+                .append('|').append(kubu.gayaMain)
+                .append('|').append(kubu.totalMati)
+                .append('|').append(kubu.totalMembunuh)
+                .append('|')
+                .append(kubu.tikLatihInstanTerakhir)
+                .append('|')
+                .append(kubu.tikTambangTerakhir)
+                .append('\n')
+            val k = kubu.kerajaan
+            sb.append("KERAJAAN|").append(kubu.indeks)
+                .append('|').append(k.hp)
+                .append('|').append(k.garnisun)
+                .append('|')
+                .append(if (k.hancur) 1 else 0)
+                .append('|').append(k.antreanLatih)
+                .append('|').append(k.akumLatih)
+                .append('|').append(k.levelBrankas)
+                .append('\n')
+            for (g in k.tamu) {
+                sb.append("TAMU|").append(kubu.indeks)
+                    .append('|').append(g.pemilik.indeks)
+                    .append('|').append(g.kolam)
+                    .append('\n')
+            }
+            val p = kubu.pasukan
+            if (p != null && !p.musnah) {
+                sb.append("PASUKAN|").append(kubu.indeks)
+                    .append('|').append(p.kolam)
+                    .append('|').append(p.x)
+                    .append('|').append(p.y)
+                    .append('|').append(p.targetX)
+                    .append('|').append(p.targetY)
+                    .append('|')
+                    .append(if (p.punyaTarget) 1 else 0)
+                    .append('|')
+                    .append(
+                        p.sasaranKerajaan?.kubu?.indeks
+                            ?: -1
+                    )
+                    .append('|')
+                    .append(
+                        p.sasaranPasukan?.kubu?.indeks
+                            ?: -1
+                    )
+                    .append('|')
+                    .append(p.mauMasuk?.kubu?.indeks ?: -1)
+                    .append('|')
+                    .append(if (p.kabur) 1 else 0)
+                    .append('|').append(p.kolamDeploy)
+                    .append('\n')
+            }
+        }
+        for (kunci in relasiSekutu) {
+            sb.append("SEKUTU|").append(kunci).append('\n')
+        }
+        for (kode in permintaanSekutu) {
+            sb.append("MINTA|").append(kode).append('\n')
+        }
+        for ((i, r) in rallies.withIndex()) {
+            sb.append("RALLY|").append(i)
+                .append('|').append(r.pembentuk.indeks)
+                .append('|')
+                .append(r.targetKerajaan?.kubu?.indeks ?: -1)
+                .append('|')
+                .append(r.targetKubuPasukan?.indeks ?: -1)
+                .append('|').append(r.kolam)
+                .append('|').append(r.x)
+                .append('|').append(r.y)
+                .append('|')
+                .append(if (r.meluncur) 1 else 0)
+                .append('|').append(r.tikSisa)
+                .append('|')
+                .append(
+                    r.kontribusi.entries.joinToString(",") {
+                        "${it.key.indeks}:${it.value}"
+                    }
+                )
+                .append('\n')
+        }
+        for (kv in konvois) {
+            sb.append("KONVOI|").append(kv.dari.indeks)
+                .append('|')
+                .append(kv.tujuan.kubu.indeks)
+                .append('|').append(kv.muatanEmas)
+                .append('|').append(kv.kolam)
+                .append('|').append(kv.x)
+                .append('|').append(kv.y)
+                .append('|')
+                .append(if (kv.untukPasukan) 1 else 0)
+                .append('|')
+                .append(
+                    kv.untukRally?.let {
+                        rallies.indexOf(it)
+                    } ?: -1
+                )
+                .append('\n')
+        }
+        for (pt in pasukanTambangs) {
+            sb.append("TAMBANGUNIT|")
+                .append(pt.pemilik.indeks)
+                .append('|')
+                .append(tambangs.indexOf(pt.tambang))
+                .append('|').append(pt.kolam)
+                .append('|').append(pt.x)
+                .append('|').append(pt.y)
+                .append('|').append(pt.status)
+                .append('|').append(pt.saku)
+                .append('\n')
+        }
+        return sb.toString()
+    }
+
+    /** Muat kembali keadaan dari [serialisasi];
+     *  false bila teksnya rusak/tak dikenal. */
+    fun muatDari(teks: String): Boolean {
+        val baris = teks.split("\n")
+        if (baris.isEmpty() || baris[0] != "ROW1") {
+            return false
+        }
+        // Kumpulkan dulu, terapkan belakangan (rujukan
+        // pasukan & rally butuh dua tahap).
+        var tikBaru = 0L
+        var totalAwalBaru = totalAwalSemua
+        val dataPasukan =
+            mutableMapOf<Int, List<String>>()
+        val dataRally = mutableListOf<List<String>>()
+        val dataKonvoi = mutableListOf<List<String>>()
+        val dataTambang = mutableListOf<List<String>>()
+        val dataTamu = mutableListOf<List<String>>()
+        val sekutuBaru = mutableSetOf<Int>()
+        val mintaBaru = mutableSetOf<Int>()
+        try {
+            for (b in baris.drop(1)) {
+                if (b.isBlank()) continue
+                val f = b.split("|")
+                when (f[0]) {
+                    "TIK" -> tikBaru = f[1].toLong()
+                    "TOTALAWAL" ->
+                        totalAwalBaru = f[1].toLong()
+                    "PERISTIWA" -> {
+                        nomorPeristiwa = f[1].toInt()
+                        peristiwa = f.getOrNull(2) ?: ""
+                    }
+                    "KUBU" -> {
+                        val kubu = kubus[f[1].toInt()]
+                        kubu.emas = f[2].toLong()
+                        kubu.gayaMain = f[3].toInt()
+                        kubu.totalMati = f[4].toLong()
+                        kubu.totalMembunuh = f[5].toLong()
+                        kubu.tikLatihInstanTerakhir =
+                            f[6].toLong()
+                        kubu.tikTambangTerakhir =
+                            f[7].toLong()
+                    }
+                    "KERAJAAN" -> {
+                        val k = kubus[f[1].toInt()].kerajaan
+                        k.hp = f[2].toLong()
+                        k.garnisun = f[3].toLong()
+                        k.hancur = f[4] == "1"
+                        k.antreanLatih = f[5].toLong()
+                        k.akumLatih = f[6].toFloat()
+                        k.levelBrankas = f[7].toInt()
+                        k.tamu.clear()
+                    }
+                    "TAMU" -> dataTamu.add(f)
+                    "PASUKAN" ->
+                        dataPasukan[f[1].toInt()] = f
+                    "SEKUTU" -> sekutuBaru.add(f[1].toInt())
+                    "MINTA" -> mintaBaru.add(f[1].toInt())
+                    "RALLY" -> dataRally.add(f)
+                    "KONVOI" -> dataKonvoi.add(f)
+                    "TAMBANGUNIT" -> dataTambang.add(f)
+                }
+            }
+        } catch (e: Exception) {
+            return false
+        }
+        tick = tikBaru
+        totalAwalSemua = totalAwalBaru
+        relasiSekutu.clear()
+        relasiSekutu.addAll(sekutuBaru)
+        permintaanSekutu.clear()
+        permintaanSekutu.addAll(mintaBaru)
+        for (kubu in kubus) {
+            kubu.kontingen = null
+        }
+        for (f in dataTamu) {
+            val tuan = kubus[f[1].toInt()]
+            val pemilik = kubus[f[2].toInt()]
+            val g = KontingenTamu(
+                pemilik, tuan.kerajaan, f[3].toLong()
+            )
+            tuan.kerajaan.tamu.add(g)
+            pemilik.kontingen = g
+        }
+        // Pasukan lapangan: buat/mutasi dulu, rujuk
+        // sasaran setelah semua ada.
+        for (kubu in kubus) {
+            val f = dataPasukan[kubu.indeks]
+            if (f == null) {
+                kubu.pasukan = null
+                continue
+            }
+            var p = kubu.pasukan
+            if (p == null || p.kolamDeploy != f[12].toLong()) {
+                p = PasukanLapangan(
+                    kubu, f[3].toFloat(), f[4].toFloat(),
+                    f[2].toLong(), f[12].toLong()
+                )
+                kubu.pasukan = p
+            }
+            p.kolam = f[2].toLong()
+            p.x = f[3].toFloat()
+            p.y = f[4].toFloat()
+            p.targetX = f[5].toFloat()
+            p.targetY = f[6].toFloat()
+            p.punyaTarget = f[7] == "1"
+            p.kabur = f[11] == "1"
+            p.musnah = false
+            sinkronkanVisual(p)
+        }
+        for ((indeks, f) in dataPasukan) {
+            val p = kubus[indeks].pasukan ?: continue
+            val sk = f[8].toInt()
+            p.sasaranKerajaan = if (sk >= 0) {
+                kubus[sk].kerajaan
+            } else {
+                null
+            }
+            val sp = f[9].toInt()
+            p.sasaranPasukan = if (sp >= 0) {
+                kubus[sp].pasukan
+            } else {
+                null
+            }
+            val mm = f[10].toInt()
+            p.mauMasuk = if (mm >= 0) {
+                kubus[mm].kerajaan
+            } else {
+                null
+            }
+        }
+        rallies.clear()
+        for (f in dataRally) {
+            val r = Rally(
+                kubus[f[2].toInt()],
+                if (f[3].toInt() >= 0) {
+                    kubus[f[3].toInt()].kerajaan
+                } else {
+                    null
+                },
+                if (f[4].toInt() >= 0) {
+                    kubus[f[4].toInt()]
+                } else {
+                    null
+                },
+                f[9].toInt(),
+                f[6].toFloat(), f[7].toFloat()
+            )
+            r.kolam = f[5].toLong()
+            r.meluncur = f[8] == "1"
+            if (f.size > 10 && f[10].isNotBlank()) {
+                for (bagian in f[10].split(",")) {
+                    val kv2 = bagian.split(":")
+                    r.kontribusi[kubus[kv2[0].toInt()]] =
+                        kv2[1].toLong()
+                }
+            }
+            rallies.add(r)
+        }
+        konvois.clear()
+        for (f in dataKonvoi) {
+            val kv = UnitKonvoi(
+                kubus[f[1].toInt()],
+                kubus[f[2].toInt()].kerajaan,
+                f[3].toLong(), f[4].toLong(),
+                f[5].toFloat(), f[6].toFloat(),
+                f[7] == "1"
+            )
+            val ri = f[8].toInt()
+            if (ri >= 0) {
+                kv.untukRally = rallies.getOrNull(ri)
+            }
+            konvois.add(kv)
+        }
+        pasukanTambangs.clear()
+        for (f in dataTambang) {
+            val pt = PasukanTambang(
+                kubus[f[1].toInt()],
+                tambangs[f[2].toInt()],
+                f[3].toLong(),
+                f[4].toFloat(), f[5].toFloat()
+            )
+            pt.status = f[6].toInt()
+            pt.saku = f[7].toFloat()
+            pasukanTambangs.add(pt)
+        }
+        proyektils.clear()
+        pasukanGugur.clear()
+        return true
     }
 
     // ===== Tambang (v4.8) =====

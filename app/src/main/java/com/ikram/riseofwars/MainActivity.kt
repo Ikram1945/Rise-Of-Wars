@@ -16,6 +16,7 @@ import com.google.android.material.button.MaterialButton
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvStatistik: TextView
+    private lateinit var btnMulai: MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,7 +24,8 @@ class MainActivity : AppCompatActivity() {
         DataWars.muat(this)
 
         tvStatistik = findViewById(R.id.tvStatistikWars)
-        findViewById<MaterialButton>(R.id.btnMulai).setOnClickListener {
+        btnMulai = findViewById(R.id.btnMulai)
+        btnMulai.setOnClickListener {
             startActivity(Intent(this, BattleActivity::class.java))
         }
         findViewById<MaterialButton>(R.id.btnCara).setOnClickListener {
@@ -63,7 +65,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun tampilkan() {
-        tvStatistik.text = if (DataWars.totalMain == 0) {
+        // Tombol mulai (v5.1): selama ada pertempuran
+        // yang belum selesai, tulisannya MUAT ULANG —
+        // permainan baru belum bisa dimulai.
+        btnMulai.text = if (DataWars.adaKeadaan()) {
+            "▶️ MUAT ULANG"
+        } else {
+            "▶️ MULAI PERTARUNGAN"
+        }
+        // Daftar kekayaan pemain (v5.1): koin &
+        // pasukan profil yang ikut dari permainan ke
+        // permainan, menang maupun kalah.
+        val profil = if (DataWars.profilAda) {
+            "🪙 Koinmu: " +
+                MesinPerang.formatAngka(DataWars.koinProfil) +
+                " • 👥 Pasukanmu: " +
+                MesinPerang.formatAngka(
+                    DataWars.pasukanProfil
+                ) +
+                if (DataWars.adaKeadaan()) {
+                    "\n⏸️ Ada pertempuran yang belum " +
+                        "selesai — muat ulang untuk " +
+                        "melanjutkannya."
+                } else {
+                    ""
+                } + "\n\n"
+        } else {
+            ""
+        }
+        tvStatistik.text = profil + if (DataWars.totalMain == 0) {
             "Belum pernah bertempur. Peta menunggu jenderalnya."
         } else {
             val terbaik = if (DataWars.peringkatTerbaik > 0) {
@@ -88,7 +118,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("📖 Cara Bermain")
             .setMessage(
                 "Setiap pihak punya 🏰 KERAJAAN sendiri di peta " +
-                    "luas berisi 10 kubu. SEMUA saling serang — " +
+                    "luas berisi 16 kerajaan. SEMUA saling serang — " +
                     "tak ada teman.\n\n" +
                     "🖐️ SERET dari pasukanmu untuk bergerak. Seret " +
                     "tanah kosong untuk menggeser peta, cubit " +
@@ -112,7 +142,7 @@ class MainActivity : AppCompatActivity() {
                     "separuh hartanya kepada para penyerang di " +
                     "sekitarnya.\n\n" +
                     "🎖️ LATIH: belanjakan emasmu untuk melatih " +
-                    "pasukan (tombol emas di bawah) — 1 emas per " +
+                    "pasukan lewat 🏰 MENU KERAJAAN (tombol kastil kanan bawah) — 1 emas per " +
                     "prajurit, selesai 100 prajurit tiap 2 detik, " +
                     "langsung masuk garnisun. Bot juga menjarah " +
                     "dan berlatih, jadi jangan biarkan emasmu " +

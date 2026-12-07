@@ -39,7 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:gravity="center"
-            android:text="Perang 10 kerajaan — semua melawan semua.\nHancurkan kerajaan musuh, pertahankan milikmu."
+            android:text="Perang 16 kerajaan — semua melawan semua.\nHancurkan kerajaan musuh, pertahankan milikmu."
             android:textColor="#B8C4DE"
             android:textSize="13sp" />
 

@@ -35,11 +35,12 @@ class BattleActivity : AndroidApplication() {
     private lateinit var tvPeringatan: TextView
     private lateinit var btnMasuk: Button
     private lateinit var btnKeluar: Button
-    private lateinit var btnLatih: Button
     private lateinit var panelKerajaan: View
     private lateinit var panelLatih: View
     private lateinit var tvLatihJudul: TextView
     private lateinit var tvLatihInfo: TextView
+    private lateinit var tvBrankasInfo: TextView
+    private lateinit var btnBrankasUpgrade: Button
     private lateinit var btnLatihModeBiasa: Button
     private lateinit var btnLatihModeInstan: Button
     private lateinit var btnPaket1: Button
@@ -121,16 +122,33 @@ class BattleActivity : AndroidApplication() {
         btnMasuk = findViewById(R.id.btnMasuk)
         findViewById<Button>(R.id.btnKerajaan)
             .setOnClickListener {
-                // Tombol kerajaan pemain (v5): buka menu
-                // kerajaanmu sendiri (berisi brankas).
-                bukaPanelKerajaan(0)
+                // Tombol kerajaan pemain: membuka MENU
+                // KERAJAAN melayang (v5.1) — menu
+                // pengelolaan (brankas + latih pasukan),
+                // BERBEDA dari profil kerajaan yang
+                // muncul saat kastil diketuk.
+                bukaPanelLatih(false)
             }
         btnKeluar = findViewById(R.id.btnKeluar)
-        btnLatih = findViewById(R.id.btnLatih)
         panelKerajaan = findViewById(R.id.panelKerajaan)
         panelLatih = findViewById(R.id.panelLatih)
         tvLatihJudul = findViewById(R.id.tvLatihJudul)
         tvLatihInfo = findViewById(R.id.tvLatihInfo)
+        tvBrankasInfo = findViewById(R.id.tvBrankasInfo)
+        btnBrankasUpgrade =
+            findViewById(R.id.btnBrankasUpgrade)
+        btnBrankasUpgrade.setOnClickListener {
+            val gagal = game.sim.pemainUpgradeBrankas()
+            if (gagal != null) {
+                kabarToast(gagal)
+            } else {
+                kabarToast(
+                    "🛡️ Brankas naik ke Lv " +
+                        "${game.sim.pemainKubu().kerajaan.levelBrankas}!"
+                )
+            }
+            segarkanPanelLatih()
+        }
         btnLatihModeBiasa =
             findViewById(R.id.btnLatihModeBiasa)
         btnLatihModeInstan =
@@ -217,6 +235,13 @@ class BattleActivity : AndroidApplication() {
         game.onKesalahan = { t ->
             runOnUiThread { tampilkanError(t) }
         }
+        // MUAT ULANG (v5.1): bila ada pertempuran yang
+        // belum selesai tersimpan, lanjutkan persis
+        // dari keadaan terakhir pemain keluar.
+        val simpanan = DataWars.keadaanTersimpan
+        if (simpanan != null) {
+            game.sim.muatDari(simpanan)
+        }
         val config = AndroidApplicationConfiguration().apply {
             useAccelerometer = false
             useCompass = false
@@ -268,9 +293,6 @@ class BattleActivity : AndroidApplication() {
                 ).show()
             }
         }
-        btnLatih.setOnClickListener {
-            bukaPanelLatih(false)
-        }
         handler.post(penyegar)
     }
 
@@ -319,10 +341,35 @@ class BattleActivity : AndroidApplication() {
         } else {
             MesinPerang.BIAYA_LATIH_PER_PRAJURIT
         }
-        tvLatihJudul.text = if (latihInstanMode) {
-            "⚡ Latih Instan"
+        // Panel ini kini MENU KERAJAAN (v5.1):
+        // pengelolaan kerajaan pemain (brankas +
+        // latih), bukan profil.
+        tvLatihJudul.text = "🏰 Menu Kerajaan"
+        // Bagian BRANKAS (v5.1: dipindah ke sini dari
+        // profil kerajaan, sesuai perintah pengguna).
+        val pemainK = sim.pemainKubu()
+        tvBrankasInfo.text =
+            "🛡️ Brankas Lv " +
+                "${pemainK.kerajaan.levelBrankas} — " +
+                "melindungi 🪙 " +
+                MesinPerang.formatAngka(
+                    sim.kapasitasBrankas(pemainK)
+                ) +
+                " • terekspos 🪙 " +
+                MesinPerang.formatAngka(
+                    sim.emasTerjarah(pemainK)
+                )
+        val biayaB = sim.biayaUpgradeBrankas(pemainK)
+        if (biayaB != null) {
+            btnBrankasUpgrade.text =
+                "⬆️ Upgrade Brankas (🪙 " +
+                    MesinPerang.formatAngka(biayaB) + ")"
+            btnBrankasUpgrade.isEnabled = emas >= biayaB
         } else {
-            "🎖️ Latih Pasukan"
+            btnBrankasUpgrade.text =
+                "🛡️ Brankas MAKS (Lv " +
+                    "${SimDunia.BRANKAS_MAKS_LEVEL})"
+            btnBrankasUpgrade.isEnabled = false
         }
         val antre = sim.antreanLatihPemain()
         val rincianAntre = if (antre > 0L) {
@@ -531,9 +578,35 @@ class BattleActivity : AndroidApplication() {
     }
 
 
+    /** Profil persisten (v5.1): koin & seluruh
+     *  pasukan milik pemain saat ini. */
+    private fun perbaruiProfilDariSim() {
+        val sim = game.sim
+        val pemain = sim.pemainKubu()
+        var pasukanTotal = pemain.kerajaan.garnisun +
+            (pemain.pasukan?.kolam ?: 0L) +
+            (pemain.kontingen?.kolam ?: 0L)
+        for (pt in sim.pasukanTambangs) {
+            if (pt.pemilik.pemain) {
+                pasukanTotal += pt.kolam
+            }
+        }
+        DataWars.koinProfil = pemain.emas
+        DataWars.pasukanProfil = pasukanTotal
+        DataWars.profilAda = true
+    }
+
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(penyegar)
+        // Simpan keadaan (v5.1): permainan yang belum
+        // selesai tersimpan utuh untuk MUAT ULANG;
+        // profil koin & pasukan selalu diperbarui.
+        if (!sudahSelesai) {
+            DataWars.keadaanTersimpan =
+                game.sim.serialisasi()
+        }
+        perbaruiProfilDariSim()
         DataWars.simpan(this)
     }
 
@@ -604,8 +677,6 @@ class BattleActivity : AndroidApplication() {
         tvPasukan.text =
             "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}" +
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}"
-        val antre = sim.antreanLatihPemain()
-        btnLatih.text = if (antre > 0L) "⏳" else "🎖️"
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan"
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"
@@ -944,18 +1015,7 @@ class BattleActivity : AndroidApplication() {
             "${k.levelBrankas} — melindungi 🪙 " +
             MesinPerang.formatAngka(
                 sim.kapasitasBrankas(target)
-            ) +
-            if (target.pemain) {
-                val biaya = sim.biayaUpgradeBrankas(target)
-                if (biaya != null) {
-                    " • naik level: 🪙 " +
-                        MesinPerang.formatAngka(biaya)
-                } else {
-                    " • MAKS"
-                }
-            } else {
-                ""
-            }
+            )
         tvMenuInfo.text = info
         when {
             target.pemain -> {
@@ -980,30 +1040,17 @@ class BattleActivity : AndroidApplication() {
                         }
                     }
                 }
+                // Profil kerajaan pemain (v5.1): HANYA
+                // Masuk/Keluar — latih & brankas TIDAK
+                // di sini, keduanya pindah ke MENU
+                // KERAJAAN (tombol 🏰), sesuai perintah
+                // pengguna: profil ≠ menu kerajaan.
                 aksiMenuC = aturTombolMenu(
-                    btnMenuC, "🎖️ Latih"
-                ) { bukaPanelLatih(false) }
+                    btnMenuC, null, null
+                )
                 aksiMenuD = aturTombolMenu(
-                    btnMenuD,
-                    if (sim.biayaUpgradeBrankas(target) !=
-                        null
-                    ) {
-                        "🛡️ Upgrade Brankas"
-                    } else {
-                        "🛡️ Brankas MAKS"
-                    }
-                ) {
-                    val gagal = sim.pemainUpgradeBrankas()
-                    if (gagal != null) {
-                        kabarToast(gagal)
-                    } else {
-                        kabarToast(
-                            "🛡️ Brankas naik ke Lv " +
-                                "${target.kerajaan.levelBrankas}!"
-                        )
-                    }
-                    segarkanPanel()
-                }
+                    btnMenuD, null, null
+                )
             }
             sim.adaPermintaanDari(indeks) -> {
                 aksiMenuA = aturTombolMenu(
@@ -1328,6 +1375,12 @@ class BattleActivity : AndroidApplication() {
         handler.removeCallbacks(penyegar)
         val detik = game.sim.detikBerlalu()
         DataWars.catatHasil(menang, peringkat, detik)
+        // Permainan berakhir (v5.1): simpanan muat
+        // ulang dihapus (menu utama kembali bisa
+        // MULAI baru), profil mengikuti sisa terakhir
+        // — menang atau kalah, koin & pasukan ikut.
+        DataWars.keadaanTersimpan = null
+        perbaruiProfilDariSim()
         DataWars.simpan(this)
         val waktu = "${detik / 60}:${"%02d".format(detik % 60)}"
         val pesan = if (menang) {
@@ -1336,7 +1389,7 @@ class BattleActivity : AndroidApplication() {
                 MesinPerang.formatAngka(game.sim.kolamPemainTotal()) +
                 " • Waktu: $waktu"
         } else {
-            "KERAJAANMU HANCUR — peringkat #$peringkat dari 10.\n" +
+            "KERAJAANMU HANCUR — peringkat #$peringkat dari 16.\n" +
                 "Waktu bertahan: $waktu"
         }
         if (isFinishing) return
