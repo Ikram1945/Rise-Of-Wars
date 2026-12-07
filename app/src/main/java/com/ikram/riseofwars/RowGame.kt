@@ -51,6 +51,10 @@ class RowGame : ApplicationAdapter() {
      *  (sentuh singkat tanpa seret): indeks kubu pemilik. */
     var onKetukKerajaan: ((Int) -> Unit)? = null
 
+    /** Ketukan pada pasukan lapangan (v4.3): indeks kubu
+     *  pemilik pasukan yang diketuk. */
+    var onKetukPasukan: ((Int) -> Unit)? = null
+
     private fun tangkap(t: Throwable) {
         if (kesalahan == null) {
             kesalahan = t
@@ -216,6 +220,30 @@ class RowGame : ApplicationAdapter() {
             val k = kubu.kerajaan
             hasil.add(proyeksi(k.x, k.y - 168f, v))
         }
+        // Label konvoi (maks 6) + label rally (v4.3),
+        // ditambahkan SETELAH 20 label kubu.
+        for (i in 0 until 6) {
+            val kv = sim.konvois.getOrNull(i)
+            if (kv != null) {
+                hasil.add(proyeksi(kv.x, kv.y - 56f, v))
+            } else {
+                hasil.add(InfoLabel(0f, 0f, false))
+            }
+        }
+        val rallyLabel = sim.rallyMelibatkan(sim.pemainKubu())
+            ?: sim.rallies.firstOrNull()
+        if (rallyLabel != null) {
+            if (rallyLabel.meluncur) {
+                hasil.add(
+                    proyeksi(rallyLabel.x, rallyLabel.y - 92f, v)
+                )
+            } else {
+                val kk = rallyLabel.pembentuk.kerajaan
+                hasil.add(proyeksi(kk.x, kk.y - 214f, v))
+            }
+        } else {
+            hasil.add(InfoLabel(0f, 0f, false))
+        }
         return hasil
     }
 
@@ -303,6 +331,40 @@ class RowGame : ApplicationAdapter() {
                 renderer.color = Color.valueOf("#FFC93D")
                 renderer.rect(kv.x - 10f, kv.y - 4f, 20f, 14f)
             }
+            // Bilah HP konvoi (v4.3): kolam konvoi
+            // adalah HP-nya — tampilkan sisa kekuatannya.
+            if (kv.kolamAwal > 0L && kv.kolam < kv.kolamAwal) {
+                val frac = kv.kolam.toFloat() /
+                    kv.kolamAwal.toFloat()
+                renderer.color = Color.valueOf("#263238")
+                renderer.rect(kv.x - 20f, kv.y - 32f, 40f, 6f)
+                renderer.color = when {
+                    frac > 0.5f -> Color.valueOf("#69F0AE")
+                    frac > 0.25f -> Color.valueOf("#FFD740")
+                    else -> Color.valueOf("#FF5252")
+                }
+                renderer.rect(
+                    kv.x - 20f, kv.y - 32f, 40f * frac, 6f
+                )
+            }
+        }
+        // Rally (v4.3): pasukan gabungan yang berangkat
+        // digambar besar berwarna pembentuk, bercincin
+        // emas dan berbendera — lambang rally.
+        for (r in sim.rallies) {
+            if (!r.meluncur || !terlihat(r.x, r.y)) continue
+            renderer.color = Color.valueOf("#E8C33D")
+            renderer.circle(r.x, r.y, 36f, 24)
+            renderer.color = warnaKubu[r.pembentuk]!!
+            renderer.circle(r.x, r.y, 31f, 24)
+            renderer.color = Color.valueOf("#FFFFFF")
+            renderer.rect(r.x - 2f, r.y - 62f, 4f, 52f)
+            renderer.color = Color.valueOf("#FF5252")
+            renderer.triangle(
+                r.x + 2f, r.y - 62f,
+                r.x + 2f, r.y - 44f,
+                r.x + 28f, r.y - 53f
+            )
         }
         // Proyektil: titik cahaya di posisi interpolasi.
         for (pr in sim.proyektils) {
@@ -693,6 +755,29 @@ class RowGame : ApplicationAdapter() {
                     }
                 if (kena != null) {
                     onKetukKerajaan?.invoke(kena.indeks)
+                } else {
+                    // Tak kena kerajaan: coba pasukan
+                    // lapangan (menu pasukan, v4.3).
+                    val kenaPasukan = sim.kubus
+                        .filter {
+                            it.pasukan != null &&
+                                !it.pasukan!!.musnah
+                        }
+                        .minByOrNull {
+                            hypot(
+                                it.pasukan!!.x - dunia.x,
+                                it.pasukan!!.y - dunia.y
+                            )
+                        }
+                        ?.takeIf {
+                            hypot(
+                                it.pasukan!!.x - dunia.x,
+                                it.pasukan!!.y - dunia.y
+                            ) < 130f
+                        }
+                    if (kenaPasukan != null) {
+                        onKetukPasukan?.invoke(kenaPasukan.indeks)
+                    }
                 }
             }
             if (modeSentuh == 1 && pointer == 0) {

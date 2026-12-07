@@ -42,6 +42,18 @@ Rise of Kingdoms. Simulasi murni Kotlin, render GPU dengan
   **konvoi ber-HP** yang bisa diserang musuh di jalan.
   HP kerajaan pulih perlahan selama tidak diserang.
   Layar pertempuran tampil **landscape**.
+- **🚩 Rally & HP konvoi (v4.3, RISE-WARS-V4.3):**
+  konvoi menampilkan HP-nya (label jumlah + bilah HP;
+  kolam konvoi adalah HP-nya dan ia bisa diserang di
+  jalan). **Rally** = serangan gabungan aliansi:
+  bentuk dari panel kastil musuh (tombol Rally di
+  samping Aliansi) atau panel pasukan musuh yang
+  diketuk di peta; sekutu bebas gabung dengan
+  sumbangan bebas (berjalan ke kastil pembentuk
+  sebagai konvoi), pembentukan 1 menit, lalu pasukan
+  gabungan berbendera 🚩 berangkat menyerang; sisa
+  selamatnya pulang proporsional ke penyumbang.
+  AI juga bisa membentuk & gabung rally.
 - **🛡️ Kontingen bantuan (v4.1):** pasukan yang masuk
   kerajaan sekutu menetap sebagai pasukan bantuan —
   tetap milik pengirimnya, ikut bertarung & berkurang

@@ -52,6 +52,10 @@ class BattleActivity : AndroidApplication() {
      *  (-1 = panel tertutup). */
     private var menuIndeks: Int = -1
 
+    /** Indeks kubu yang PASUKANNYA sedang dibuka di
+     *  panel (mode panel pasukan, v4.3; -1 = bukan). */
+    private var menuIndeksPasukan: Int = -1
+
     /** 0 = tanpa pilihan jumlah, 1 = kirim emas,
      *  2 = kirim bantuan pasukan. */
     private var menuModeJumlah: Int = 0
@@ -128,6 +132,9 @@ class BattleActivity : AndroidApplication() {
         }
         game.onKetukKerajaan = { indeks ->
             runOnUiThread { bukaPanelKerajaan(indeks) }
+        }
+        game.onKetukPasukan = { indeks ->
+            runOnUiThread { bukaPanelPasukan(indeks) }
         }
         btnMasuk.setOnClickListener {
             if (!game.sim.perintahMasukPemain() &&
@@ -248,6 +255,27 @@ class BattleActivity : AndroidApplication() {
                 labelViews.add(tv)
             }
         }
+        // Label tambahan (v4.3): 6 konvoi + 1 rally,
+        // urutannya sama dengan tambahan di
+        // RowGame.posisiLabel().
+        repeat(7) { j ->
+            val tv = TextView(this)
+            tv.setBackgroundResource(R.drawable.bg_label)
+            tv.setTextColor(Color.parseColor("#FFFFFF"))
+            tv.textSize = 10f
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(10, 4, 10, 4)
+            tv.visibility = View.GONE
+            tv.tag = if (j < 6) "konvoi:$j" else "rally"
+            lapisan.addView(
+                tv,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            labelViews.add(tv)
+        }
     }
 
     private fun segarkanUi() {
@@ -319,19 +347,63 @@ class BattleActivity : AndroidApplication() {
             }
             else -> tvPeringatan.visibility = View.GONE
         }
-        // Panel menu kerajaan yang terbuka ikut hidup.
-        if (menuIndeks >= 0) segarkanPanel()
+        // Panel menu yang terbuka ikut hidup.
+        if (menuIndeks >= 0 || menuIndeksPasukan >= 0) {
+            segarkanPanel()
+        }
         // Label-label mengikuti posisi dunia pasukan/kerajaan.
         val posisi = game.posisiLabel()
         if (posisi.size == labelViews.size) {
             for ((i, info) in posisi.withIndex()) {
                 val tv = labelViews[i]
-                val kubu = sim.kubus[i / 2]
                 if (!info.tampil) {
                     tv.visibility = View.GONE
                     continue
                 }
                 tv.visibility = View.VISIBLE
+                if (i >= 20) {
+                    // Label konvoi & rally (v4.3).
+                    tv.text = if (i >= 26) {
+                        val r = sim.rallyMelibatkan(
+                            sim.pemainKubu()
+                        ) ?: sim.rallies.firstOrNull()
+                        if (r == null) {
+                            ""
+                        } else if (r.meluncur) {
+                            "🚩 RALLY\n" +
+                                MesinPerang.formatAngka(r.kolam)
+                        } else {
+                            "🚩 RALLY " +
+                                MesinPerang.formatAngka(r.kolam) +
+                                "\n⏳ " +
+                                (r.tikSisa * 33 / 1000)
+                                    .coerceAtLeast(0) +
+                                " dtk"
+                        }
+                    } else {
+                        val kv = sim.konvois.getOrNull(i - 20)
+                        if (kv == null) {
+                            ""
+                        } else {
+                            "🐫 " +
+                                MesinPerang.formatAngka(kv.kolam) +
+                                (if (kv.muatanEmas > 0L) {
+                                    " • 🪙 " +
+                                        MesinPerang.formatAngka(
+                                            kv.muatanEmas
+                                        )
+                                } else {
+                                    ""
+                                })
+                        }
+                    }
+                    if (tv.measuredWidth > 0) {
+                        tv.x = info.xLayar - tv.measuredWidth / 2f
+                        tv.y = info.yLayar - tv.measuredHeight
+                    }
+                    continue
+                }
+                val kubu = sim.kubus[i / 2]
                 val sekutu = !kubu.pemain &&
                     sim.beraliansi(sim.pemainKubu(), kubu)
                 tv.text = if (i % 2 == 0) {
@@ -386,6 +458,20 @@ class BattleActivity : AndroidApplication() {
             return
         }
         menuIndeks = indeks
+        menuIndeksPasukan = -1
+        menuModeJumlah = 0
+        panelKerajaan.visibility = View.VISIBLE
+        segarkanPanel()
+    }
+
+    /** Panel untuk pasukan lapangan yang diketuk
+     *  (v4.3): info + tombol RALLY untuk musuh. */
+    private fun bukaPanelPasukan(indeks: Int) {
+        if (sudahSelesai) return
+        val target = game.sim.kubus.getOrNull(indeks) ?: return
+        if (target.pasukan == null) return
+        menuIndeksPasukan = indeks
+        menuIndeks = -1
         menuModeJumlah = 0
         panelKerajaan.visibility = View.VISIBLE
         segarkanPanel()
@@ -393,6 +479,7 @@ class BattleActivity : AndroidApplication() {
 
     private fun tutupPanel() {
         menuIndeks = -1
+        menuIndeksPasukan = -1
         menuModeJumlah = 0
         panelKerajaan.visibility = View.GONE
     }
@@ -411,6 +498,10 @@ class BattleActivity : AndroidApplication() {
     }
 
     private fun segarkanPanel() {
+        if (menuIndeksPasukan >= 0) {
+            segarkanPanelPasukan()
+            return
+        }
         if (menuIndeks < 0) return
         val sim = game.sim
         val target = sim.kubus.getOrNull(menuIndeks)
@@ -439,6 +530,30 @@ class BattleActivity : AndroidApplication() {
         if (kontingenDiSini != null) {
             info += "\n🛡️ Bantuanmu di sini: " +
                 MesinPerang.formatAngka(kontingenDiSini.kolam)
+        }
+        val rKeSini = sim.rallyMenujuKerajaan(k)
+        if (rKeSini != null) {
+            info += if (rKeSini.meluncur) {
+                "\n🚩 RALLY MENUJU KE SINI: " +
+                    MesinPerang.formatAngka(rKeSini.kolam)
+            } else {
+                "\n🚩 Rally dibentuk ke sini (" +
+                    MesinPerang.formatAngka(rKeSini.kolam) +
+                    " terkumpul)"
+            }
+        }
+        if (target.pemain) {
+            val rKu = sim.rallyMelibatkan(target)
+            if (rKu != null && rKu.pembentuk === target &&
+                !rKu.meluncur
+            ) {
+                info += "\n🚩 Rallymu: " +
+                    MesinPerang.formatAngka(rKu.kolam) +
+                    " • berangkat ±" +
+                    (rKu.tikSisa * 33 / 1000)
+                        .coerceAtLeast(0) +
+                    " dtk"
+            }
         }
         tvMenuInfo.text = info
         when {
@@ -517,11 +632,35 @@ class BattleActivity : AndroidApplication() {
                         )
                     }
                 }
-                aksiMenuB = aturTombolMenu(btnMenuB, null, null)
+                // Tombol RALLY di samping Aliansi
+                // (permintaan pengguna, v4.3).
+                val pemainK = sim.pemainKubu()
+                aksiMenuB = when {
+                    rKeSini != null && !rKeSini.meluncur &&
+                        rKeSini.pembentuk !== pemainK &&
+                        sim.beraliansi(
+                            pemainK, rKeSini.pembentuk
+                        ) &&
+                        !rKeSini.kontribusi
+                            .containsKey(pemainK) ->
+                        aturTombolMenu(
+                            btnMenuB, "🚩 Gabung Rally"
+                        ) {
+                            menuModeJumlah = 3
+                            segarkanPanel()
+                        }
+                    sim.rallyMelibatkan(pemainK) == null ->
+                        aturTombolMenu(btnMenuB, "🚩 Rally") {
+                            menuModeJumlah = 5
+                            segarkanPanel()
+                        }
+                    else -> aturTombolMenu(btnMenuB, null, null)
+                }
                 aksiMenuC = aturTombolMenu(btnMenuC, null, null)
             }
         }
-        // Baris pilihan jumlah (kirim emas / bantuan).
+        // Baris pilihan jumlah (kirim emas / bantuan /
+        // gabung & bentuk rally).
         when (menuModeJumlah) {
             1 -> {
                 barisJumlah.visibility = View.VISIBLE
@@ -539,6 +678,135 @@ class BattleActivity : AndroidApplication() {
                 btnJumlah2.text = "⚔️ 10 rb"
                 btnJumlah3.text = "⚔️ 25 rb"
             }
+            3, 4, 5 -> {
+                barisJumlah.visibility = View.VISIBLE
+                jumlahPilihan =
+                    longArrayOf(10_000L, 25_000L, 50_000L)
+                btnJumlah1.text = "🚩 10 rb"
+                btnJumlah2.text = "🚩 25 rb"
+                btnJumlah3.text = "🚩 50 rb"
+            }
+            else -> barisJumlah.visibility = View.GONE
+        }
+    }
+
+    /** Panel mode PASUKAN (v4.3): pasukan musuh yang
+     *  sedang berjalan pun punya menu — dengan tombol
+     *  RALLY di dalamnya, sesuai permintaan. */
+    private fun segarkanPanelPasukan() {
+        val sim = game.sim
+        val target = sim.kubus.getOrNull(menuIndeksPasukan)
+        val p = target?.pasukan
+        if (target == null || p == null || p.musnah) {
+            tutupPanel()
+            return
+        }
+        val indeks = menuIndeksPasukan
+        val pemain = sim.pemainKubu()
+        tvMenuJudul.text = "🚶 Pasukan ${target.nama}"
+        tvMenuStatus.text = when {
+            target.pemain -> "🔵 PASUKANMU"
+            sim.beraliansi(pemain, target) ->
+                "🤝 PASUKAN SEKUTU"
+            else -> "⚔️ PASUKAN MUSUH"
+        }
+        var info = "⚔️ " +
+            MesinPerang.formatAngka(p.kolam) +
+            " prajurit di lapangan" +
+            "\n🏰 Kastilnya: HP " +
+            MesinPerang.formatAngka(target.kerajaan.hp) +
+            " • 👥 " +
+            MesinPerang.formatAngka(
+                target.kerajaan.garnisun +
+                    target.kerajaan.tamuTotal()
+            )
+        val rKeSini = sim.rallyMenujuPasukan(target)
+        if (rKeSini != null) {
+            info += if (rKeSini.meluncur) {
+                "\n🚩 RALLY MENUJU PASUKAN INI: " +
+                    MesinPerang.formatAngka(rKeSini.kolam)
+            } else {
+                "\n🚩 Rally dibentuk ke pasukan ini (" +
+                    MesinPerang.formatAngka(rKeSini.kolam) +
+                    " terkumpul)"
+            }
+        }
+        tvMenuInfo.text = info
+        when {
+            target.pemain -> {
+                aksiMenuA = aturTombolMenu(
+                    btnMenuA, "🏰 Masuk"
+                ) {
+                    if (!sim.perintahMasukPemain()) {
+                        kabarToast("Pasukanmu tak bisa masuk")
+                    }
+                }
+                aksiMenuB = aturTombolMenu(btnMenuB, null, null)
+                aksiMenuC = aturTombolMenu(btnMenuC, null, null)
+            }
+            sim.beraliansi(pemain, target) -> {
+                aksiMenuA = aturTombolMenu(btnMenuA, null, null)
+                aksiMenuB = aturTombolMenu(btnMenuB, null, null)
+                aksiMenuC = aturTombolMenu(btnMenuC, null, null)
+            }
+            else -> {
+                aksiMenuA = when {
+                    rKeSini != null && !rKeSini.meluncur &&
+                        rKeSini.pembentuk !== pemain &&
+                        sim.beraliansi(
+                            pemain, rKeSini.pembentuk
+                        ) &&
+                        !rKeSini.kontribusi
+                            .containsKey(pemain) ->
+                        aturTombolMenu(
+                            btnMenuA, "🚩 Gabung Rally"
+                        ) {
+                            menuModeJumlah = 3
+                            segarkanPanel()
+                        }
+                    sim.rallyMelibatkan(pemain) == null ->
+                        aturTombolMenu(btnMenuA, "🚩 RALLY") {
+                            menuModeJumlah = 4
+                            segarkanPanel()
+                        }
+                    else -> aturTombolMenu(btnMenuA, null, null)
+                }
+                aksiMenuB = if (
+                    sim.adaPermintaanDari(indeks)
+                ) {
+                    aturTombolMenu(btnMenuB, "✅ Terima") {
+                        if (sim.pemainTerimaAliansi(indeks)) {
+                            kabarToast("🤝 Aliansi terbentuk!")
+                        } else {
+                            kabarToast(
+                                "Gagal — sekutu penuh (maks 3)"
+                            )
+                        }
+                    }
+                } else {
+                    aturTombolMenu(btnMenuB, "🤝 Aliansi") {
+                        if (sim.pemainMintaAliansi(indeks)) {
+                            kabarToast("🤝 Aliansi terbentuk!")
+                        } else {
+                            kabarToast(
+                                "Ditolak — ia merasa tak " +
+                                    "membutuhkanmu (lihat kabar)"
+                            )
+                        }
+                    }
+                }
+                aksiMenuC = aturTombolMenu(btnMenuC, null, null)
+            }
+        }
+        when (menuModeJumlah) {
+            3, 4, 5 -> {
+                barisJumlah.visibility = View.VISIBLE
+                jumlahPilihan =
+                    longArrayOf(10_000L, 25_000L, 50_000L)
+                btnJumlah1.text = "🚩 10 rb"
+                btnJumlah2.text = "🚩 25 rb"
+                btnJumlah3.text = "🚩 50 rb"
+            }
             else -> barisJumlah.visibility = View.GONE
         }
     }
@@ -546,18 +814,41 @@ class BattleActivity : AndroidApplication() {
     private fun kirimJumlah(pilihan: Int) {
         val sim = game.sim
         val jumlah = jumlahPilihan.getOrNull(pilihan) ?: return
-        if (menuIndeks < 0) return
+        if (menuIndeks < 0 && menuIndeksPasukan < 0) return
         val gagal = when (menuModeJumlah) {
             1 -> sim.pemainKirimEmas(menuIndeks, jumlah)
             2 -> sim.pemainKirimBantuan(menuIndeks, jumlah)
+            3 -> {
+                val r = if (menuIndeksPasukan >= 0) {
+                    sim.rallyMenujuPasukan(
+                        sim.kubus[menuIndeksPasukan]
+                    )
+                } else {
+                    sim.rallyMenujuKerajaan(
+                        sim.kubus[menuIndeks].kerajaan
+                    )
+                }
+                if (r == null) {
+                    "Rally-nya sudah tidak ada"
+                } else {
+                    sim.pemainGabungRally(r, jumlah)
+                }
+            }
+            4 -> sim.pemainBentukRallyKePasukan(
+                menuIndeksPasukan, jumlah
+            )
+            5 -> sim.pemainBentukRallyKeKerajaan(
+                menuIndeks, jumlah
+            )
             else -> return
         }
         kabarToast(
-            gagal ?: if (menuModeJumlah == 1) {
-                "🐫 Konvoi emas berangkat! (dikawal " +
+            gagal ?: when (menuModeJumlah) {
+                1 -> "🐫 Konvoi emas berangkat! (dikawal " +
                     "3.000 prajurit garnisunmu)"
-            } else {
-                "🐫 Rombongan bantuan berangkat!"
+                2 -> "🐫 Rombongan bantuan berangkat!"
+                else -> "🚩 Siap! Pasukanmu meluncur ke " +
+                    "titik kumpul rally"
             }
         )
         menuModeJumlah = 0

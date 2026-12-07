@@ -81,6 +81,19 @@ import kotlin.random.Random
  * bukan lagi dialog Android: panel melayang ala
  * dalam-game, termasuk untuk kerajaan SENDIRI
  * (Masuk/Keluar/Latih).
+ *
+ * RALLY & KONVOI HP (RISE-WARS-V4.3, perintah
+ * pengguna): konvoi kini menampilkan HP-nya (label
+ * jumlah + bilah HP di peta; kolam konvoi memang
+ * HP-nya dan ia bisa diserang di jalan). RALLY:
+ * serangan gabungan aliansi — dibentuk ke kastil
+ * atau pasukan musuh, sekutu bebas gabung dengan
+ * sumbangan bebas (berjalan ke kastil pembentuk
+ * sebagai konvoi), pembentukan 1 menit, lalu
+ * pasukan gabungan 🚩 berangkat; sisa selamatnya
+ * pulang proporsional. Tombol Rally ada di panel
+ * kastil musuh (di samping Aliansi) dan di panel
+ * pasukan musuh yang diketuk di peta.
  */
 class SimDunia {
 
@@ -110,6 +123,16 @@ class SimDunia {
 
         /** Pasukan pengawal konvoi emas (dari garnisun). */
         const val PENGAWAL_KONVOI = 3_000L
+
+        /** Tahap pembentukan rally: 1 menit ≈ 1818 tik
+         *  (33 ms per tik). */
+        const val RALLY_TIK_BENTUK = 1818
+
+        /** Kecepatan pasukan gabungan rally di peta. */
+        const val KECEPATAN_RALLY = 2.6f
+
+        /** Sumbangan rally minimum. */
+        const val RALLY_MIN = 1_000L
 
         /** Garnisun minimum untuk bisa mengirim konvoi emas. */
         const val MIN_GARNISUN_KONVOI = 500L
@@ -214,7 +237,7 @@ class SimDunia {
      */
     class UnitKonvoi(
         val dari: Kubu,
-        val tujuan: Kerajaan,
+        var tujuan: Kerajaan,
         val muatanEmas: Long,
         var kolam: Long,
         var x: Float,
@@ -222,6 +245,40 @@ class SimDunia {
         val untukPasukan: Boolean
     ) {
         var musnah: Boolean = false
+
+        /** Kolam awal (untuk bilah HP di peta, v4.3). */
+        val kolamAwal: Long = kolam
+
+        /** Bila ini rombongan pengumpul RALLY (v4.3):
+         *  rally yang dituju; tibanya menambah kolam
+         *  rally, bukan garnisun kastil pembentuk. */
+        var untukRally: Rally? = null
+    }
+
+    /**
+     * RALLY (v4.3, perintah pengguna): serangan gabungan
+     * satu aliansi. Seorang anggota membentuknya ke satu
+     * target (kastil musuh ATAU pasukan musuh), sekutu
+     * lain BOLEH gabung dengan jumlah sumbangan bebas
+     * (pasukan berjalan ke kastil pembentuk sebagai
+     * konvoi), tahap pembentukan 1 menit, lalu pasukan
+     * gabungan berangkat menyerang bertanda 🚩. Sisa
+     * selamatnya pulang ke para penyumbang proporsional.
+     */
+    class Rally(
+        val pembentuk: Kubu,
+        val targetKerajaan: Kerajaan?,
+        val targetKubuPasukan: Kubu?,
+        var tikSisa: Int,
+        var x: Float,
+        var y: Float
+    ) {
+        val kontribusi = mutableMapOf<Kubu, Long>()
+        var kolam: Long = 0L
+        var meluncur: Boolean = false
+        fun namaTarget(): String =
+            targetKerajaan?.kubu?.nama
+                ?: (targetKubuPasukan?.nama ?: "?")
     }
 
     class Kubu(
@@ -242,10 +299,16 @@ class SimDunia {
         /** Kontingennku yang sedang menetap di kerajaan
          *  sekutu (null = tidak ada). */
         var kontingen: KontingenTamu? = null
+
+        /** Tik terakhir kubu ini membentuk rally. */
+        var tikRallyTerakhir: Long = -100_000L
     }
 
     /** Semua konvoi yang sedang berjalan di peta (v4). */
     val konvois = mutableListOf<UnitKonvoi>()
+
+    /** Semua rally yang sedang aktif (v4.3). */
+    val rallies = mutableListOf<Rally>()
 
     private val daftarPeristiwa = mutableListOf<String>()
 
@@ -553,6 +616,7 @@ class SimDunia {
         gerakkanSemua(terlibat)
         prosesPerintahMasuk()
         gerakkanKonvoi()
+        prosesRally()
         prosesLatih()
         if (tick % TICK_DAMAGE == 0L) {
             terapkanDamage(terlibat)
@@ -890,6 +954,291 @@ class SimDunia {
         }
     }
 
+    // ===== Rally: serangan gabungan aliansi (v4.3) =====
+
+    /** Rally yang sedang melibatkan kubu ini (sebagai
+     *  pembentuk atau penyumbang), bila ada. */
+    fun rallyMelibatkan(kubu: Kubu): Rally? =
+        rallies.firstOrNull {
+            it.pembentuk === kubu ||
+                it.kontribusi.containsKey(kubu)
+        }
+
+    /** Rally yang sedang menuju kastil ini, bila ada. */
+    fun rallyMenujuKerajaan(k: Kerajaan): Rally? =
+        rallies.firstOrNull { it.targetKerajaan === k }
+
+    /** Rally yang sedang menuju pasukan kubu ini. */
+    fun rallyMenujuPasukan(kubu: Kubu): Rally? =
+        rallies.firstOrNull {
+            it.targetKubuPasukan === kubu
+        }
+
+    internal fun bentukRally(
+        pembentuk: Kubu,
+        targetKerajaan: Kerajaan?,
+        targetKubuPasukan: Kubu?,
+        jumlah: Long
+    ): Rally? {
+        if (pembentuk.kerajaan.hancur) return null
+        if (daftarSekutu(pembentuk).isEmpty()) return null
+        if (rallyMelibatkan(pembentuk) != null) return null
+        val targetKubu = targetKerajaan?.kubu
+            ?: targetKubuPasukan ?: return null
+        if (targetKubu === pembentuk ||
+            beraliansi(pembentuk, targetKubu)
+        ) {
+            return null
+        }
+        if (targetKerajaan != null && targetKerajaan.hancur) {
+            return null
+        }
+        val tp = targetKubuPasukan?.pasukan
+        if (targetKubuPasukan != null &&
+            (tp == null || tp.musnah)
+        ) {
+            return null
+        }
+        if (jumlah < RALLY_MIN ||
+            pembentuk.kerajaan.garnisun < jumlah
+        ) {
+            return null
+        }
+        pembentuk.kerajaan.garnisun -= jumlah
+        val r = Rally(
+            pembentuk, targetKerajaan, targetKubuPasukan,
+            RALLY_TIK_BENTUK,
+            pembentuk.kerajaan.x, pembentuk.kerajaan.y
+        )
+        r.kontribusi[pembentuk] = jumlah
+        r.kolam = jumlah
+        rallies.add(r)
+        pembentuk.tikRallyTerakhir = tick
+        catatPeristiwa(
+            "🚩 ${pembentuk.nama} membentuk RALLY ke " +
+                "${r.namaTarget()}! Sekutu boleh gabung " +
+                "(1 menit)"
+        )
+        return r
+    }
+
+    internal fun gabungRally(
+        kubu: Kubu, r: Rally, jumlah: Long
+    ): Boolean {
+        if (r.meluncur || !rallies.contains(r)) return false
+        if (kubu === r.pembentuk) return false
+        if (!beraliansi(kubu, r.pembentuk)) return false
+        if (rallyMelibatkan(kubu) != null) return false
+        if (jumlah < RALLY_MIN ||
+            kubu.kerajaan.garnisun < jumlah
+        ) {
+            return false
+        }
+        kubu.kerajaan.garnisun -= jumlah
+        r.kontribusi[kubu] = jumlah
+        val kv = UnitKonvoi(
+            kubu, r.pembentuk.kerajaan, 0L, jumlah,
+            kubu.kerajaan.x, kubu.kerajaan.y, true
+        )
+        kv.untukRally = r
+        konvois.add(kv)
+        catatPeristiwa(
+            "🚩 ${kubu.nama} gabung rally " +
+                "${r.pembentuk.nama} (" +
+                MesinPerang.formatAngka(jumlah) + ")"
+        )
+        return true
+    }
+
+    /** Bubarkan rally: sisa pasukan gabungan pulang ke
+     *  para penyumbang secara proporsional (sebagai
+     *  konvoi dari posisi rally), dan rombongan
+     *  pengumpul yang masih di jalan berbalik pulang. */
+    private fun bubarRally(r: Rally, sebab: String) {
+        rallies.remove(r)
+        for (kv in konvois) {
+            if (kv.untukRally === r) {
+                kv.untukRally = null
+                kv.tujuan = kv.dari.kerajaan
+            }
+        }
+        if (r.kolam > 0L && r.kontribusi.isNotEmpty()) {
+            val total = r.kontribusi.values.sum()
+            var terkirim = 0L
+            val urutan = r.kontribusi.entries.toList()
+            for ((i, e) in urutan.withIndex()) {
+                val bagian = if (i == urutan.lastIndex) {
+                    r.kolam - terkirim
+                } else {
+                    r.kolam * e.value / total
+                }
+                terkirim += bagian
+                if (bagian <= 0L) continue
+                val pulangKe = e.key
+                if (!r.meluncur && pulangKe === r.pembentuk) {
+                    pulangKe.kerajaan.garnisun += bagian
+                } else if (!pulangKe.kerajaan.hancur) {
+                    konvois.add(
+                        UnitKonvoi(
+                            r.pembentuk, pulangKe.kerajaan,
+                            0L, bagian, r.x, r.y, true
+                        )
+                    )
+                }
+            }
+        }
+        catatPeristiwa("🚩 Rally ${r.pembentuk.nama}: $sebab")
+    }
+
+    private fun luncurkanRally(r: Rally) {
+        if (r.kolam <= 0L) {
+            bubarRally(r, "batal — tak ada pasukan terkumpul")
+            return
+        }
+        r.meluncur = true
+        val k = r.pembentuk.kerajaan
+        val tx = r.targetKerajaan?.x
+            ?: (r.targetKubuPasukan?.pasukan?.x ?: k.x)
+        val ty = r.targetKerajaan?.y
+            ?: (r.targetKubuPasukan?.pasukan?.y ?: k.y)
+        val sudut = atan2(ty - k.y, tx - k.x)
+        r.x = (k.x + cos(sudut) * 230f)
+            .coerceIn(100f, DUNIA - 100f)
+        r.y = (k.y + sin(sudut) * 230f)
+            .coerceIn(100f, DUNIA - 100f)
+        catatPeristiwa(
+            "🚩 RALLY ${r.pembentuk.nama} BERANGKAT! " +
+                MesinPerang.formatAngka(r.kolam) +
+                " prajurit menuju ${r.namaTarget()}"
+        )
+    }
+
+    /** Gerak, hitung mundur & pembubaran rally, per tik. */
+    private fun prosesRally() {
+        for (r in rallies.toList()) {
+            if (r.pembentuk.kerajaan.hancur) {
+                bubarRally(r, "gagal — kastil pembentuk runtuh")
+                continue
+            }
+            val tk = r.targetKerajaan
+            val tp = r.targetKubuPasukan
+            if (tk != null && tk.hancur) {
+                bubarRally(r, "target runtuh — pasukan pulang")
+                continue
+            }
+            if (tp != null &&
+                (tp.pasukan == null || tp.pasukan!!.musnah)
+            ) {
+                bubarRally(
+                    r, "pasukan target musnah — pasukan pulang"
+                )
+                continue
+            }
+            if (!r.meluncur) {
+                r.tikSisa--
+                if (r.tikSisa <= 0) luncurkanRally(r)
+                continue
+            }
+            // Bergerak menuju target; berhenti di jarak
+            // serang, sisanya diselesaikan bagian damage.
+            val tx = tk?.x ?: (tp!!.pasukan!!.x)
+            val ty = tk?.y ?: (tp!!.pasukan!!.y)
+            val dx = tx - r.x
+            val dy = ty - r.y
+            val jarak = hypot(dx, dy)
+            val jarakBerhenti = if (tk != null) {
+                JANGKAUAN_KERAJAAN - 24f
+            } else {
+                JARAK_TEMPUR * 0.9f
+            }
+            if (jarak > jarakBerhenti && jarak > 0.01f) {
+                r.x += dx / jarak *
+                    min(KECEPATAN_RALLY, jarak - jarakBerhenti)
+                r.y += dy / jarak *
+                    min(KECEPATAN_RALLY, jarak - jarakBerhenti)
+            }
+            if (tk != null && jarak < JANGKAUAN_KERAJAAN) {
+                tk.diserang = true
+            }
+        }
+    }
+
+    /** Bentuk rally pemain ke KASTIL kubu indeks;
+     *  null = berhasil, selain itu pesan alasan. */
+    fun pemainBentukRallyKeKerajaan(
+        indeks: Int, jumlah: Long
+    ): String? {
+        val pemain = pemainKubu()
+        val target = kubus.getOrNull(indeks)
+            ?: return "Kubu tak dikenal"
+        if (target.kerajaan.hancur) return "Sudah runtuh"
+        if (beraliansi(pemain, target)) {
+            return "Dia sekutumu — rally hanya untuk musuh"
+        }
+        if (daftarSekutu(pemain).isEmpty()) {
+            return "Kau butuh minimal 1 sekutu untuk rally"
+        }
+        if (rallyMelibatkan(pemain) != null) {
+            return "Kau sedang terlibat rally lain"
+        }
+        if (pemain.kerajaan.garnisun < jumlah) {
+            return "Garnisunmu tak cukup"
+        }
+        return if (
+            bentukRally(pemain, target.kerajaan, null, jumlah)
+            != null
+        ) {
+            null
+        } else {
+            "Rally gagal dibentuk"
+        }
+    }
+
+    /** Bentuk rally pemain ke PASUKAN kubu indeks. */
+    fun pemainBentukRallyKePasukan(
+        indeks: Int, jumlah: Long
+    ): String? {
+        val pemain = pemainKubu()
+        val target = kubus.getOrNull(indeks)
+            ?: return "Kubu tak dikenal"
+        if (target.pasukan == null) {
+            return "Pasukan mereka tak ada di lapangan"
+        }
+        if (beraliansi(pemain, target)) {
+            return "Dia sekutumu — rally hanya untuk musuh"
+        }
+        if (daftarSekutu(pemain).isEmpty()) {
+            return "Kau butuh minimal 1 sekutu untuk rally"
+        }
+        if (rallyMelibatkan(pemain) != null) {
+            return "Kau sedang terlibat rally lain"
+        }
+        if (pemain.kerajaan.garnisun < jumlah) {
+            return "Garnisunmu tak cukup"
+        }
+        return if (
+            bentukRally(pemain, null, target, jumlah) != null
+        ) {
+            null
+        } else {
+            "Rally gagal dibentuk"
+        }
+    }
+
+    /** Pemain gabung rally yang sedang dibentuk sekutu;
+     *  null = berhasil. */
+    fun pemainGabungRally(r: Rally, jumlah: Long): String? {
+        val pemain = pemainKubu()
+        if (pemain.kerajaan.garnisun < jumlah) {
+            return "Garnisunmu tak cukup"
+        }
+        return if (gabungRally(pemain, r, jumlah)) {
+            null
+        } else {
+            "Tidak bisa gabung rally itu"
+        }
+    }
+
     /**
      * Pasukan lapangan MENETAP di kerajaan sekutu sebagai
      * kontingen tamu (v4.1, ala bantuan RoK): TIDAK
@@ -1018,6 +1367,25 @@ class SimDunia {
             val dy = tujuan.y - kv.y
             val jarak = hypot(dx, dy)
             if (jarak < JARAK_SAMPAI_KONVOI) {
+                val r = kv.untukRally
+                if (r != null && rallies.contains(r) &&
+                    !r.meluncur
+                ) {
+                    // Rombongan pengumpul rally: pasukannya
+                    // masuk kolam rally, BUKAN garnisun.
+                    r.kolam += kv.kolam
+                    if (kv.dari.pemain || r.pembentuk.pemain) {
+                        catatPeristiwa(
+                            "🚩 Pasukan ${kv.dari.nama} tiba " +
+                                "untuk rally (terkumpul " +
+                                MesinPerang.formatAngka(
+                                    r.kolam
+                                ) + ")"
+                        )
+                    }
+                    it.remove()
+                    continue
+                }
                 tujuan.kubu.emas += kv.muatanEmas
                 tujuan.garnisun += kv.kolam
                 if (kv.dari.pemain || tujuan.kubu.pemain) {
@@ -1374,6 +1742,86 @@ class SimDunia {
                     )
             }
         }
+        // Rally (v4.3): pasukan gabungan yang sudah
+        // berangkat bertarung seperti satu pasukan besar —
+        // mengepung kastil target (dan ditembaki balik),
+        // serta berduel dengan pasukan musuh mana pun
+        // yang menghadangnya di jalan.
+        val deltaRally = mutableMapOf<Rally, Long>()
+        for (r in rallies) {
+            if (!r.meluncur || r.kolam <= 0L) continue
+            val penghadang = kubus
+                .filter {
+                    it !== r.pembentuk &&
+                        !beraliansi(it, r.pembentuk)
+                }
+                .mapNotNull { it.pasukan }
+                .filter {
+                    !it.musnah &&
+                        hypot(it.x - r.x, it.y - r.y) <
+                        JARAK_TEMPUR
+                }
+            val tk = r.targetKerajaan
+            val kastilKena = tk != null && !tk.hancur &&
+                hypot(tk.x - r.x, tk.y - r.y) <
+                JANGKAUAN_KERAJAAN
+            val lawanRally = penghadang.size +
+                (if (kastilKena) 1 else 0)
+            if (lawanRally == 0) continue
+            for (a in penghadang) {
+                deltaPasukan[a] = (deltaPasukan[a] ?: 0L) +
+                    MesinPerang.korban(
+                        r.kolam, 1f, multAkhir, lawanRally,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+                deltaRally[r] = (deltaRally[r] ?: 0L) +
+                    MesinPerang.korban(
+                        a.kolam, 1f, multAkhir,
+                        (terlibat[a]?.size ?: 0) + 1,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+                proyektils.add(
+                    Proyektil(r.x, r.y, a.x, a.y, 0, false)
+                )
+            }
+            if (kastilKena && tk != null) {
+                val dmg = MesinPerang.korban(
+                    r.kolam, 1f, multAkhir, lawanRally,
+                    Random.nextDouble(0.75, 1.25)
+                )
+                deltaGarnisun[tk] =
+                    (deltaGarnisun[tk] ?: 0L) + dmg
+                val chip = MesinPerang.damageHpKerajaan(
+                    r.kolam, multAkhir,
+                    tk.garnisun + tk.tamuTotal() <= 0L,
+                    Random.nextDouble(0.85, 1.15)
+                )
+                deltaHp[tk] = (deltaHp[tk] ?: 0L) + chip
+                val dapat = min(
+                    MesinPerang.jarahan(dmg + chip),
+                    tk.kubu.emas
+                )
+                if (dapat > 0L) {
+                    tk.kubu.emas -= dapat
+                    r.pembentuk.emas += dapat
+                }
+                proyektils.add(
+                    Proyektil(r.x, r.y, tk.x, tk.y, 0, false)
+                )
+                // Tembakan balik kastil ke rally.
+                deltaRally[r] = (deltaRally[r] ?: 0L) +
+                    MesinPerang.korban(
+                        poolPertahananTotal(tk), 1f,
+                        multAkhir, 1,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+                proyektils.add(
+                    Proyektil(
+                        tk.x, tk.y - 40f, r.x, r.y, 0, true
+                    )
+                )
+            }
+        }
         // Terapkan semua delta sekaligus (adil, tanpa urutan).
         for ((p, d) in deltaPasukan) {
             if (p.musnah) continue
@@ -1421,6 +1869,17 @@ class SimDunia {
                             "hancur di jalan!"
                     )
                 }
+            }
+        }
+        // Terapkan kerusakan rally.
+        for ((r, d) in deltaRally) {
+            r.kolam = max(0L, r.kolam - d)
+            if (r.kolam == 0L && rallies.contains(r)) {
+                rallies.remove(r)
+                catatPeristiwa(
+                    "💥 Rally ${r.pembentuk.nama} ke " +
+                        "${r.namaTarget()} HANCUR!"
+                )
             }
         }
         // Kilat + debu pertempuran lapangan.
@@ -1862,6 +2321,44 @@ class SimDunia {
                     JARAK_MASUK
             }
             if (tuan != null) masukKerajaanSekutu(kubu, tuan)
+        }
+        // Rally (v4.3): gabung rally sekutu yang sedang
+        // dibentuk bila garnisun cukup (pilihan AI sendiri,
+        // 40% garnisunnya); sesekali bentuk rally sendiri
+        // ke kastil musuh dengan pertahanan terlemah.
+        val rallySekutu = rallies.firstOrNull {
+            !it.meluncur && it.pembentuk !== kubu &&
+                beraliansi(kubu, it.pembentuk)
+        }
+        if (rallySekutu != null &&
+            rallyMelibatkan(kubu) == null &&
+            k.garnisun >= 45_000L &&
+            Random.nextFloat() < 0.5f
+        ) {
+            gabungRally(
+                kubu, rallySekutu,
+                (k.garnisun * 0.4).toLong()
+            )
+        } else if (rallyMelibatkan(kubu) == null &&
+            daftarSekutu(kubu).isNotEmpty() &&
+            k.garnisun >= 70_000L &&
+            tick - kubu.tikRallyTerakhir > 6_000L &&
+            Random.nextFloat() < 0.05f
+        ) {
+            val sasaran = kubus
+                .filter {
+                    it !== kubu && !it.kerajaan.hancur &&
+                        !beraliansi(kubu, it)
+                }
+                .minByOrNull {
+                    poolPertahananTotal(it.kerajaan)
+                }
+            if (sasaran != null) {
+                bentukRally(
+                    kubu, sasaran.kerajaan, null,
+                    (k.garnisun * 0.45).toLong()
+                )
+            }
         }
     }
 

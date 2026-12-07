@@ -128,10 +128,21 @@ class MainActivity : AppCompatActivity() {
                     "Bot juga beraliansi satu sama lain dan " +
                     "bisa memintamu.\n\n" +
                     "🐫 KONVOI: kiriman emas & bantuan berjalan " +
-                    "di peta sebagai rombongan ber-HP — musuh " +
-                    "di jalan bisa menghancurkannya dan " +
+                    "di peta sebagai rombongan ber-HP (HP-nya " +
+                    "tampil di label & bilah di atasnya) — " +
+                    "musuh di jalan bisa menghancurkannya dan " +
                     "merampas emasnya. Kirim emas HANYA bisa " +
                     "ke sekutu, lewat menu kerajaannya.\n\n" +
+                    "🚩 RALLY: serangan gabungan aliansimu! " +
+                    "Dari panel kastil musuh (tombol Rally di " +
+                    "samping Aliansi) atau panel pasukan musuh " +
+                    "yang kau ketuk di peta: bentuk rally " +
+                    "dengan sumbangan garnisunmu, sekutu bebas " +
+                    "gabung dengan jumlah sesukanya — pasukan " +
+                    "mereka berjalan ke kastilmu, 1 menit " +
+                    "berkumpul, lalu pasukan gabungan 🚩 " +
+                    "berangkat menghajar target. Sisa " +
+                    "selamatnya pulang ke para penyumbang.\n\n" +
                     "🛡️ PASUKAN BANTUAN: pasukanmu bisa MASUK " +
                     "kerajaan sekutu dan MENETAP di sana — " +
                     "tetap milikmu, ikut bertarung & berkurang " +
