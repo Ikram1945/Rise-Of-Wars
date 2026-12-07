@@ -1,34 +1,59 @@
 package com.ikram.riseofwars
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.button.MaterialButton
+import com.badlogic.gdx.backends.android.AndroidApplication
+import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
 
 /**
  * MENU UTAMA Rise Of Wars — layar pertama yang dilihat
  * pemain (perintah pengguna: JANGAN langsung bertempur).
- * Dari sini pemain membaca riwayat perangnya dan menekan
- * MULAI PERTARUNGAN untuk masuk ke peta.
+ * Sejak v5.2 tampilannya ALA DALAM-GAME: di belakang
+ * panel menu berjalan pertempuran demo bot-vs-bot yang
+ * digambar mesin libGDX yang sama (MenuGame), bukan
+ * layout Android polos. Di sini pemain membaca daftar
+ * koin & pasukannya, riwayat perangnya, dan menekan
+ * MULAI PERTARUNGAN / MUAT ULANG untuk masuk ke peta.
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : AndroidApplication() {
 
     private lateinit var tvStatistik: TextView
-    private lateinit var btnMulai: MaterialButton
+    private lateinit var btnMulai: Button
+    private var menuGame: MenuGame? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         DataWars.muat(this)
 
+        // Latar pertempuran demo ala dalam-game (v5.2).
+        try {
+            val game = MenuGame()
+            menuGame = game
+            val config = AndroidApplicationConfiguration().apply {
+                useAccelerometer = false
+                useCompass = false
+                useGyroscope = false
+            }
+            val viewGl = initializeForView(game, config)
+            findViewById<FrameLayout>(R.id.wadahGlMenu)
+                .addView(viewGl)
+        } catch (t: Throwable) {
+            // libGDX gagal mulai — menu tetap berfungsi
+            // di atas latar polos layout.
+            menuGame = null
+        }
+
         tvStatistik = findViewById(R.id.tvStatistikWars)
         btnMulai = findViewById(R.id.btnMulai)
         btnMulai.setOnClickListener {
             startActivity(Intent(this, BattleActivity::class.java))
         }
-        findViewById<MaterialButton>(R.id.btnCara).setOnClickListener {
+        findViewById<Button>(R.id.btnCara).setOnClickListener {
             tampilCara()
         }
         tampilkan()
@@ -73,26 +98,32 @@ class MainActivity : AppCompatActivity() {
         } else {
             "▶️ MULAI PERTARUNGAN"
         }
-        // Daftar kekayaan pemain (v5.1): koin &
-        // pasukan profil yang ikut dari permainan ke
-        // permainan, menang maupun kalah.
-        val profil = if (DataWars.profilAda) {
-            "🪙 Koinmu: " +
-                MesinPerang.formatAngka(DataWars.koinProfil) +
-                " • 👥 Pasukanmu: " +
-                MesinPerang.formatAngka(
-                    DataWars.pasukanProfil
-                ) +
-                if (DataWars.adaKeadaan()) {
-                    "\n⏸️ Ada pertempuran yang belum " +
-                        "selesai — muat ulang untuk " +
-                        "melanjutkannya."
-                } else {
-                    ""
-                } + "\n\n"
+        // Daftar kekayaan pemain (v5.1, selalu tampil
+        // sejak v5.2): koin & pasukan profil yang ikut
+        // dari permainan ke permainan, menang maupun
+        // kalah. Profil kosong = paket pemula yang
+        // akan menjadi modal permainan pertama.
+        val koinTampil = if (DataWars.profilAda) {
+            DataWars.koinProfil
         } else {
-            ""
+            MesinPerang.EMAS_AWAL
         }
+        val pasukanTampil = if (DataWars.profilAda) {
+            DataWars.pasukanProfil
+        } else {
+            210_000L
+        }
+        val profil = "🪙 Koinmu: " +
+            MesinPerang.formatAngka(koinTampil) +
+            " • 👥 Pasukanmu: " +
+            MesinPerang.formatAngka(pasukanTampil) +
+            if (DataWars.adaKeadaan()) {
+                "\n⏸️ Ada pertempuran yang belum " +
+                    "selesai — muat ulang untuk " +
+                    "melanjutkannya."
+            } else {
+                ""
+            } + "\n\n"
         tvStatistik.text = profil + if (DataWars.totalMain == 0) {
             "Belum pernah bertempur. Peta menunggu jenderalnya."
         } else {
@@ -142,30 +173,53 @@ class MainActivity : AppCompatActivity() {
                     "separuh hartanya kepada para penyerang di " +
                     "sekitarnya.\n\n" +
                     "🎖️ LATIH: belanjakan emasmu untuk melatih " +
-                    "pasukan lewat 🏰 MENU KERAJAAN (tombol kastil kanan bawah) — 1 emas per " +
-                    "prajurit, selesai 100 prajurit tiap 2 detik, " +
-                    "langsung masuk garnisun. Bot juga menjarah " +
-                    "dan berlatih, jadi jangan biarkan emasmu " +
-                    "menganggur untuk dirampas.\n\n" +
+                    "pasukan lewat ikon 🎖️ di kanan bawah — " +
+                    "1 emas per prajurit, selesai 100 prajurit " +
+                    "tiap 2 detik, langsung masuk garnisun. " +
+                    "Ada juga ⚡ LATIH INSTAN (3 emas per " +
+                    "prajurit, langsung jadi). Bot juga " +
+                    "menjarah dan berlatih, jadi jangan biarkan " +
+                    "emasmu menganggur untuk dirampas.\n\n" +
+                    "🛡️ BRANKAS: buka 🏰 MENU KERAJAAN (ikon " +
+                    "kastil kanan bawah) untuk melihat & " +
+                    "meng-upgrade brankasmu. Emas sampai batas " +
+                    "brankas TIDAK bisa dijarah musuh — Lv 1 " +
+                    "melindungi 20 rb, tiap level ×5.\n\n" +
+                    "⛏️ TAMBANG: ketuk tambang di peta untuk " +
+                    "mengirim rombongan penambang dari " +
+                    "garnisunmu. Tiap prajurit membawa pulang " +
+                    "maks 10 koin; koin masuk kas saat " +
+                    "rombongan TIBA kembali di kerajaanmu — " +
+                    "dan musuh bisa menyergapnya di jalan!\n\n" +
+                    "💾 SIMPAN & MUAT ULANG: keluar di tengah " +
+                    "pertempuran tidak menghapus apa pun — " +
+                    "keadaan tersimpan utuh dan menu utama " +
+                    "menampilkan MUAT ULANG untuk " +
+                    "melanjutkannya persis dari terakhir. " +
+                    "Koin & pasukan terakhirmu juga menjadi " +
+                    "modal permainan berikutnya, menang " +
+                    "maupun kalah.\n\n" +
                     "❤️‍🩹 Kerajaan yang sedang tidak diserang " +
                     "memperbaiki HP-nya perlahan — pengepungan " +
                     "harus ditekan terus.\n\n" +
                     "🤝 ALIANSI: KETUK kerajaan lain untuk " +
-                    "membuka menunya — minta aliansi, jawab " +
+                    "membuka profilnya — minta aliansi, jawab " +
                     "permintaan, kirim emas, kirim bantuan. " +
                     "Sekutu TIDAK bisa saling serang (maks 3 " +
                     "sekutu), ditandai 🤝 dan cincin hijau. " +
                     "Bot juga beraliansi satu sama lain dan " +
-                    "bisa memintamu.\n\n" +
+                    "bisa memintamu. Bot punya gaya main " +
+                    "berbeda: Barbar, Bertahan, Licik, " +
+                    "Seimbang.\n\n" +
                     "🐫 KONVOI: kiriman emas & bantuan berjalan " +
                     "di peta sebagai rombongan ber-HP (HP-nya " +
                     "tampil di label & bilah di atasnya) — " +
                     "musuh di jalan bisa menghancurkannya dan " +
                     "merampas emasnya. Kirim emas HANYA bisa " +
-                    "ke sekutu, lewat menu kerajaannya.\n\n" +
+                    "ke sekutu, lewat profil kerajaannya.\n\n" +
                     "🚩 RALLY: serangan gabungan aliansimu! " +
-                    "Dari panel kastil musuh (tombol Rally di " +
-                    "samping Aliansi) atau panel pasukan musuh " +
+                    "Dari profil kastil musuh (tombol Rally di " +
+                    "samping Aliansi) atau profil pasukan musuh " +
                     "yang kau ketuk di peta: bentuk rally " +
                     "dengan sumbangan garnisunmu, sekutu bebas " +
                     "gabung dengan jumlah sesukanya — pasukan " +
@@ -184,8 +238,9 @@ class MainActivity : AppCompatActivity() {
                     "☠️ Pasukan lapangan musnah BUKAN kekalahan — " +
                     "keluarkan garnisunmu lagi. Tapi kerajaan " +
                     "HANCUR = tersingkir.\n\n" +
-                    "🏆 Menang = hancurkan semua kerajaan musuh. " +
-                    "Kalah = kerajaanmu yang hancur."
+                    "🏆 Menang = hancurkan semua kerajaan musuh " +
+                    "yang bukan sekutumu. Kalah = kerajaanmu " +
+                    "yang hancur."
             )
             .setPositiveButton("Siap Perang!", null)
             .show()

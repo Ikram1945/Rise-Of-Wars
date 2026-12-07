@@ -151,6 +151,24 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.2 (RISE-WARS-V5.2, perbaikan pengguna):
+ * (1) BUG pasukan tak terender DIPERBAIKI: pasukan
+ * hasil MUAT ULANG yang dibuat ulang oleh muatDari
+ * daftar prajurit visualnya kosong (konstruktor
+ * PasukanLapangan tidak mengisinya; hanya deploy
+ * yang mengisi) sehingga ia hidup & bertarung tapi
+ * tak tergambar — hanya labelnya yang tampil. Kini
+ * isiPrajuritVisual() dipakai deploy & muatDari,
+ * plus jaring pengaman di sinkronkanVisual.
+ * (2) Latih DIPISAH dari Menu Kerajaan: Menu
+ * Kerajaan (🏰) khusus brankas; ikon 🎖️ melayang
+ * kembali membuka menu latihnya sendiri.
+ * (3) MENU UTAMA ala dalam-game: MainActivity kini
+ * AndroidApplication dengan latar pertempuran demo
+ * bot-vs-bot (MenuGame, bahasa visual RowGame) di
+ * belakang panel menu; daftar 🪙 koin & 👥 pasukan
+ * selalu tampil (profil kosong = paket pemula).
+ *
  * v5.1 (RISE-WARS-V5.1, perbaikan pengguna):
  * upgrade brankas & latih pasukan PINDAH dari
  * profil kerajaan ke MENU KERAJAAN melayang baru
@@ -713,6 +731,15 @@ class SimDunia {
         val y = (k.y + sin(sudut) * 230f).coerceIn(100f, DUNIA - 100f)
         val p = PasukanLapangan(kubu, x, y, jumlah, jumlah)
         p.arah = sudut
+        isiPrajuritVisual(p)
+        kubu.pasukan = p
+    }
+
+    /** Isi daftar prajurit visual satu pasukan dari
+     *  slot formasi (dipakai deploy & muat ulang —
+     *  pasukan yang daftarnya kosong TIDAK akan
+     *  tergambar di peta walau hidup & bertarung). */
+    private fun isiPrajuritVisual(p: PasukanLapangan) {
         slotLokal.forEachIndexed { i, (lx, ly) ->
             p.prajurit.add(
                 PrajuritKecil(
@@ -724,7 +751,6 @@ class SimDunia {
                 )
             )
         }
-        kubu.pasukan = p
     }
 
     // ===== Perintah pemain =====
@@ -1271,6 +1297,15 @@ class SimDunia {
             p.punyaTarget = f[7] == "1"
             p.kabur = f[11] == "1"
             p.musnah = false
+            // PERBAIKAN v5.2: pasukan hasil muatan yang
+            // dibuat baru di sini daftar prajurit
+            // visualnya KOSONG (konstruktor tidak
+            // mengisinya) — tanpa ini pasukan hidup &
+            // bertarung tapi TIDAK TERGAMBAR di peta,
+            // hanya papan namanya yang tampil.
+            if (p.prajurit.isEmpty()) {
+                isiPrajuritVisual(p)
+            }
             sinkronkanVisual(p)
         }
         for ((indeks, f) in dataPasukan) {
@@ -3561,6 +3596,11 @@ class SimDunia {
     // ===== Visual prajurit (data untuk penggambar) =====
 
     private fun sinkronkanVisual(p: PasukanLapangan) {
+        // Jaring pengaman (v5.2): pasukan hidup tanpa
+        // daftar prajurit visual = tak tergambar.
+        if (p.prajurit.isEmpty() && p.kolam > 0L) {
+            isiPrajuritVisual(p)
+        }
         val target = MesinPerang.targetHidup(p.kolam, p.kolamDeploy)
         val hidupList = p.prajurit.filter { it.keadaan == HIDUP }
         var perlu = hidupList.size - target

@@ -37,6 +37,8 @@ class BattleActivity : AndroidApplication() {
     private lateinit var btnKeluar: Button
     private lateinit var panelKerajaan: View
     private lateinit var panelLatih: View
+    private lateinit var panelMenuKerajaan: View
+    private lateinit var btnLatih: Button
     private lateinit var tvLatihJudul: TextView
     private lateinit var tvLatihInfo: TextView
     private lateinit var tvBrankasInfo: TextView
@@ -123,15 +125,25 @@ class BattleActivity : AndroidApplication() {
         findViewById<Button>(R.id.btnKerajaan)
             .setOnClickListener {
                 // Tombol kerajaan pemain: membuka MENU
-                // KERAJAAN melayang (v5.1) — menu
-                // pengelolaan (brankas + latih pasukan),
-                // BERBEDA dari profil kerajaan yang
-                // muncul saat kastil diketuk.
-                bukaPanelLatih(false)
+                // KERAJAAN melayang (v5.2) — khusus
+                // BRANKAS, terpisah dari menu latih
+                // (ikon 🎖️ sendiri) dan dari profil
+                // kerajaan (ketuk kastil di peta).
+                bukaMenuKerajaan()
             }
+        btnLatih.setOnClickListener {
+            bukaPanelLatih(false)
+        }
         btnKeluar = findViewById(R.id.btnKeluar)
         panelKerajaan = findViewById(R.id.panelKerajaan)
         panelLatih = findViewById(R.id.panelLatih)
+        panelMenuKerajaan =
+            findViewById(R.id.panelMenuKerajaan)
+        btnLatih = findViewById(R.id.btnLatih)
+        findViewById<Button>(R.id.btnMenuKerajaanTutup)
+            .setOnClickListener {
+                panelMenuKerajaan.visibility = View.GONE
+            }
         tvLatihJudul = findViewById(R.id.tvLatihJudul)
         tvLatihInfo = findViewById(R.id.tvLatihInfo)
         tvBrankasInfo = findViewById(R.id.tvBrankasInfo)
@@ -147,7 +159,7 @@ class BattleActivity : AndroidApplication() {
                         "${game.sim.pemainKubu().kerajaan.levelBrankas}!"
                 )
             }
-            segarkanPanelLatih()
+            segarkanMenuKerajaan()
         }
         btnLatihModeBiasa =
             findViewById(R.id.btnLatihModeBiasa)
@@ -313,43 +325,32 @@ class BattleActivity : AndroidApplication() {
     // yang tak terjangkau padam, dan panel TETAP
     // terbuka setelah membeli.
 
-    private fun bukaPanelLatih(instan: Boolean) {
+    /** MENU KERAJAAN (v5.2): panel khusus brankas
+     *  pemain — latih TIDAK di sini (ikon 🎖️ sendiri),
+     *  profil TIDAK di sini (ketuk kastil di peta). */
+    private fun bukaMenuKerajaan() {
+        if (sudahSelesai) return
         val sim = game.sim
         if (sim.pemainKubu().kerajaan.hancur) {
-            kabarToast(
-                "Kerajaanmu sudah hancur — tak bisa melatih"
-            )
+            kabarToast("Kerajaanmu sudah hancur")
             return
         }
-        latihInstanMode = instan
         tutupPanel()
+        panelLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
-        panelLatih.visibility = View.VISIBLE
-        segarkanPanelLatih()
+        panelMenuKerajaan.visibility = View.VISIBLE
+        segarkanMenuKerajaan()
     }
 
-    private fun segarkanPanelLatih() {
+    private fun segarkanMenuKerajaan() {
         val sim = game.sim
-        if (sim.pemainKubu().kerajaan.hancur) {
-            panelLatih.visibility = View.GONE
-            return
-        }
-        val emas = sim.emasPemain()
-        val per = if (latihInstanMode) {
-            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
-        } else {
-            MesinPerang.BIAYA_LATIH_PER_PRAJURIT
-        }
-        // Panel ini kini MENU KERAJAAN (v5.1):
-        // pengelolaan kerajaan pemain (brankas +
-        // latih), bukan profil.
-        tvLatihJudul.text = "🏰 Menu Kerajaan"
-        // Bagian BRANKAS (v5.1: dipindah ke sini dari
-        // profil kerajaan, sesuai perintah pengguna).
         val pemainK = sim.pemainKubu()
+        val emas = pemainK.emas
         tvBrankasInfo.text =
-            "🛡️ Brankas Lv " +
+            "🪙 Emasmu: " +
+                MesinPerang.formatAngka(emas) + "\n" +
+                "🛡️ Brankas Lv " +
                 "${pemainK.kerajaan.levelBrankas} — " +
                 "melindungi 🪙 " +
                 MesinPerang.formatAngka(
@@ -370,6 +371,44 @@ class BattleActivity : AndroidApplication() {
                 "🛡️ Brankas MAKS (Lv " +
                     "${SimDunia.BRANKAS_MAKS_LEVEL})"
             btnBrankasUpgrade.isEnabled = false
+        }
+    }
+
+    private fun bukaPanelLatih(instan: Boolean) {
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            kabarToast(
+                "Kerajaanmu sudah hancur — tak bisa melatih"
+            )
+            return
+        }
+        latihInstanMode = instan
+        tutupPanel()
+        panelTambang.visibility = View.GONE
+        panelMenuKerajaan.visibility = View.GONE
+        menuTambangIndeks = -1
+        panelLatih.visibility = View.VISIBLE
+        segarkanPanelLatih()
+    }
+
+    private fun segarkanPanelLatih() {
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            panelLatih.visibility = View.GONE
+            return
+        }
+        val emas = sim.emasPemain()
+        val per = if (latihInstanMode) {
+            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
+        } else {
+            MesinPerang.BIAYA_LATIH_PER_PRAJURIT
+        }
+        // Panel LATIH murni (v5.2): brankas sudah
+        // pindah ke Menu Kerajaan sendiri.
+        tvLatihJudul.text = if (latihInstanMode) {
+            "⚡ Latih Instan"
+        } else {
+            "🎖️ Latih Pasukan"
         }
         val antre = sim.antreanLatihPemain()
         val rincianAntre = if (antre > 0L) {
@@ -449,6 +488,7 @@ class BattleActivity : AndroidApplication() {
         menuTambangIndeks = indeks
         tutupPanel()
         panelLatih.visibility = View.GONE
+        panelMenuKerajaan.visibility = View.GONE
         panelTambang.visibility = View.VISIBLE
         segarkanPanelTambang()
     }
@@ -677,6 +717,8 @@ class BattleActivity : AndroidApplication() {
         tvPasukan.text =
             "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}" +
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}"
+        val antre = sim.antreanLatihPemain()
+        btnLatih.text = if (antre > 0L) "⏳" else "🎖️"
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan"
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"
@@ -742,6 +784,9 @@ class BattleActivity : AndroidApplication() {
         // Panel menu yang terbuka ikut hidup.
         if (menuIndeks >= 0 || menuIndeksPasukan >= 0) {
             segarkanPanel()
+        }
+        if (panelMenuKerajaan.visibility == View.VISIBLE) {
+            segarkanMenuKerajaan()
         }
         if (panelLatih.visibility == View.VISIBLE) {
             segarkanPanelLatih()
@@ -881,6 +926,7 @@ class BattleActivity : AndroidApplication() {
         menuIndeksPasukan = -1
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
+        panelMenuKerajaan.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
@@ -897,6 +943,7 @@ class BattleActivity : AndroidApplication() {
         menuIndeks = -1
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
+        panelMenuKerajaan.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
