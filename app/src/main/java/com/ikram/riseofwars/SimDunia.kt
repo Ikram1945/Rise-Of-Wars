@@ -119,6 +119,16 @@ import kotlin.random.Random
  * tempur mengikuti ukuran formasi kedua pihak —
  * pasukan kecil bertarung rapat (terukur 105 → ±40),
  * bukan melintasi ruang kosong.
+ *
+ * Gabung rally sekutu + bagi emas (RISE-WARS-V4.5,
+ * permintaan pengguna): panel kerajaan SEKUTU yang
+ * sedang membentuk rally kini punya tombol
+ * "🚩 Gabung Rally" sendiri (btnMenuD), dan SEMUA
+ * emas hasil rally ke kerajaan musuh — jarahan per
+ * tik maupun bagian rampasan runtuhan — DIBAGI ke
+ * para penyumbang menurut besar sumbangan pasukan
+ * (penyumbang terbanyak menerima terbesar; terukur
+ * rasio 0,42 vs teori 0,40 untuk sumbangan 60:90).
  */
 class SimDunia {
 
@@ -1098,6 +1108,39 @@ class SimDunia {
         return r
     }
 
+    /**
+     * Bagi emas hasil rally (jarahan tik maupun bagian
+     * rampasan runtuhan) ke semua penyumbang menurut
+     * besar sumbangan pasukannya (v4.5, aturan
+     * pengguna: penyumbang terbanyak menerima bagian
+     * terbesar); sisa pembulatan jatuh ke penyumbang
+     * terbesar.
+     */
+    fun bagiEmasRally(r: Rally, jumlah: Long) {
+        if (jumlah <= 0L) return
+        val total = r.kontribusi.values.sum()
+        if (total <= 0L) {
+            r.pembentuk.emas += jumlah
+            return
+        }
+        var terbagi = 0L
+        var terbesar: Kubu? = null
+        var sumbangTerbesar = -1L
+        for ((penyumbang, sumb) in r.kontribusi) {
+            val bagian = jumlah * sumb / total
+            if (bagian > 0L) penyumbang.emas += bagian
+            terbagi += bagian
+            if (sumb > sumbangTerbesar) {
+                sumbangTerbesar = sumb
+                terbesar = penyumbang
+            }
+        }
+        val sisa = jumlah - terbagi
+        if (sisa > 0L) {
+            (terbesar ?: r.pembentuk).emas += sisa
+        }
+    }
+
     internal fun gabungRally(
         kubu: Kubu, r: Rally, jumlah: Long
     ): Boolean {
@@ -1914,7 +1957,12 @@ class SimDunia {
                 )
                 if (dapat > 0L) {
                     tk.kubu.emas -= dapat
-                    r.pembentuk.emas += dapat
+                    // Jarahan rally DIBAGI ke semua
+                    // penyumbang menurut besar
+                    // sumbangannya (v4.5, aturan
+                    // pengguna) — bukan ke pembentuk
+                    // saja.
+                    bagiEmasRally(r, dapat)
                 }
                 proyektils.add(
                     Proyektil(r.x, r.y, tk.x, tk.y, 0, false)
@@ -2144,6 +2192,9 @@ class SimDunia {
         // RAMPASAN RUNTUHAN (v3): separuh harta korban
         // dibagi rata para penyerang yang masih berada di
         // sekitar kerajaan; sisanya lenyap bersamanya.
+        // Rally yang sedang mengepung ikut dihitung
+        // sebagai satu perampas, dan bagiannya diteruskan
+        // ke para penyumbang menurut sumbangan (v4.5).
         val harta = k.kubu.emas
         if (harta > 0L) {
             val perampas = kubus
@@ -2154,11 +2205,20 @@ class SimDunia {
                         hypot(it.x - k.x, it.y - k.y) <
                         JANGKAUAN_KERAJAAN
                 }
-            if (perampas.isNotEmpty()) {
-                val bagian = harta / 2L / perampas.size
+            val rallyPerampas = rallies.filter {
+                it.meluncur && it.kolam > 0L &&
+                    it.targetKerajaan === k
+            }
+            val jumlahPerampas = perampas.size +
+                rallyPerampas.size
+            if (jumlahPerampas > 0) {
+                val bagian = harta / 2L / jumlahPerampas
                 if (bagian > 0L) {
                     for (p in perampas) p.kubu.emas += bagian
-                    k.kubu.emas -= bagian * perampas.size
+                    for (r in rallyPerampas) {
+                        bagiEmasRally(r, bagian)
+                    }
+                    k.kubu.emas -= bagian * jumlahPerampas
                 }
             }
         }

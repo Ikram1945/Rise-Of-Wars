@@ -220,6 +220,21 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <Button
+            android:id="@+id/btnMenuD"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_panel_wars"
+            android:backgroundTint="@null"
+            android:padding="0dp"
+            android:text="🚩 Gabung Rally"
+            android:textAllCaps="false"
+            android:textColor="#E8C33D"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/barisJumlah"
             android:layout_width="match_parent"

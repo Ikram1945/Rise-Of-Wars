@@ -43,6 +43,7 @@ class BattleActivity : AndroidApplication() {
     private lateinit var btnMenuA: Button
     private lateinit var btnMenuB: Button
     private lateinit var btnMenuC: Button
+    private lateinit var btnMenuD: Button
     private lateinit var barisJumlah: View
     private lateinit var btnJumlah1: Button
     private lateinit var btnJumlah2: Button
@@ -63,6 +64,7 @@ class BattleActivity : AndroidApplication() {
     private var aksiMenuA: (() -> Unit)? = null
     private var aksiMenuB: (() -> Unit)? = null
     private var aksiMenuC: (() -> Unit)? = null
+    private var aksiMenuD: (() -> Unit)? = null
     private val labelViews = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
     private var sudahSelesai: Boolean = false
@@ -95,6 +97,7 @@ class BattleActivity : AndroidApplication() {
         btnMenuA = findViewById(R.id.btnMenuA)
         btnMenuB = findViewById(R.id.btnMenuB)
         btnMenuC = findViewById(R.id.btnMenuC)
+        btnMenuD = findViewById(R.id.btnMenuD)
         barisJumlah = findViewById(R.id.barisJumlah)
         btnJumlah1 = findViewById(R.id.btnJumlah1)
         btnJumlah2 = findViewById(R.id.btnJumlah2)
@@ -104,6 +107,7 @@ class BattleActivity : AndroidApplication() {
         btnMenuA.setOnClickListener { aksiMenuA?.invoke() }
         btnMenuB.setOnClickListener { aksiMenuB?.invoke() }
         btnMenuC.setOnClickListener { aksiMenuC?.invoke() }
+        btnMenuD.setOnClickListener { aksiMenuD?.invoke() }
         btnJumlah1.setOnClickListener { kirimJumlah(0) }
         btnJumlah2.setOnClickListener { kirimJumlah(1) }
         btnJumlah3.setOnClickListener { kirimJumlah(2) }
@@ -520,6 +524,17 @@ class BattleActivity : AndroidApplication() {
         val indeks = menuIndeks
         val kontingenDiSini = sim.kontingenPemain()
             ?.takeIf { it.tuanRumah === k }
+        // Rally yang sedang DIBENTUK sekutu ini (v4.5):
+        // pemain harus bisa ikut bergabung dari panel
+        // kerajaan sekutu itu sendiri.
+        val rallySekutu = sim.rallyMelibatkan(target)
+            ?.takeIf {
+                !it.meluncur && it.pembentuk === target &&
+                    !it.kontribusi.containsKey(
+                        sim.pemainKubu()
+                    )
+            }
+        aksiMenuD = aturTombolMenu(btnMenuD, null, null)
         tvMenuJudul.text = "🏰 ${target.nama}"
         tvMenuStatus.text = when {
             target.pemain -> "🏰 KERAJAANMU"
@@ -561,6 +576,15 @@ class BattleActivity : AndroidApplication() {
                         .coerceAtLeast(0) +
                     " dtk"
             }
+        }
+        if (rallySekutu != null) {
+            info += "\n🚩 ${target.nama} membentuk rally " +
+                "ke ${rallySekutu.namaTarget()} (" +
+                MesinPerang.formatAngka(rallySekutu.kolam) +
+                ") • berangkat ±" +
+                (rallySekutu.tikSisa * 33 / 1000)
+                    .coerceAtLeast(0) +
+                " dtk"
         }
         tvMenuInfo.text = info
         when {
@@ -615,6 +639,14 @@ class BattleActivity : AndroidApplication() {
                 aksiMenuB = aturTombolMenu(
                     btnMenuB, "⚔️ Bantuan"
                 ) { menuModeJumlah = 2; segarkanPanel() }
+                if (rallySekutu != null) {
+                    aksiMenuD = aturTombolMenu(
+                        btnMenuD, "🚩 Gabung Rally"
+                    ) {
+                        menuModeJumlah = 6
+                        segarkanPanel()
+                    }
+                }
                 aksiMenuC = if (kontingenDiSini != null) {
                     aturTombolMenu(btnMenuC, "↩️ Tarik") {
                         sim.perintahTarikKontingenPemain()
@@ -685,7 +717,7 @@ class BattleActivity : AndroidApplication() {
                 btnJumlah2.text = "⚔️ 10 rb"
                 btnJumlah3.text = "⚔️ 25 rb"
             }
-            3, 4, 5 -> {
+            3, 4, 5, 6 -> {
                 barisJumlah.visibility = View.VISIBLE
                 jumlahPilihan =
                     longArrayOf(10_000L, 25_000L, 50_000L)
@@ -710,6 +742,7 @@ class BattleActivity : AndroidApplication() {
         }
         val indeks = menuIndeksPasukan
         val pemain = sim.pemainKubu()
+        aksiMenuD = aturTombolMenu(btnMenuD, null, null)
         tvMenuJudul.text = "🚶 Pasukan ${target.nama}"
         tvMenuStatus.text = when {
             target.pemain -> "🔵 PASUKANMU"
@@ -847,6 +880,18 @@ class BattleActivity : AndroidApplication() {
             5 -> sim.pemainBentukRallyKeKerajaan(
                 menuIndeks, jumlah
             )
+            6 -> {
+                // Gabung rally dari panel kerajaan
+                // SEKUTU pembentuknya (v4.5).
+                val r = sim.rallyMelibatkan(
+                    sim.kubus[menuIndeks]
+                )
+                if (r == null || r.meluncur) {
+                    "Rally-nya sudah berangkat"
+                } else {
+                    sim.pemainGabungRally(r, jumlah)
+                }
+            }
             else -> return
         }
         kabarToast(
