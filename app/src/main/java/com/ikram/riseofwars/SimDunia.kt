@@ -140,6 +140,16 @@ import kotlin.random.Random
  * tik). Dialog latih biasa kini menulis rincian
  * antrean: jumlah prajurit belum jadi + perkiraan
  * waktu selesainya.
+ *
+ * Panel latih dalam-game (RISE-WARS-V4.7, permintaan
+ * pengguna): menu latih TIDAK lagi memakai dialog
+ * Android (dialognya bermasalah — daftar paketnya
+ * hilang) — kini panel melayang ala panel kerajaan
+ * (panelLatih): mode Biasa/Instan bertombol, paket
+ * 1/5/25 rb + Semua Emas, isi hidup (emas & rincian
+ * antrean diperbarui tiap 50 ms), paket tak
+ * terjangkau padam, dan panel tetap terbuka setelah
+ * membeli supaya bisa beli beruntun.
  */
 class SimDunia {
 

@@ -37,6 +37,22 @@ class BattleActivity : AndroidApplication() {
     private lateinit var btnKeluar: Button
     private lateinit var btnLatih: Button
     private lateinit var panelKerajaan: View
+    private lateinit var panelLatih: View
+    private lateinit var tvLatihJudul: TextView
+    private lateinit var tvLatihInfo: TextView
+    private lateinit var btnLatihModeBiasa: Button
+    private lateinit var btnLatihModeInstan: Button
+    private lateinit var btnPaket1: Button
+    private lateinit var btnPaket2: Button
+    private lateinit var btnPaket3: Button
+    private lateinit var btnPaketSemua: Button
+
+    /** Mode panel latih: false = biasa, true = instan. */
+    private var latihInstanMode = false
+
+    /** Paket-paket panel latih (prajurit). */
+    private val paketLatih =
+        longArrayOf(1_000L, 5_000L, 25_000L)
     private lateinit var tvMenuJudul: TextView
     private lateinit var tvMenuStatus: TextView
     private lateinit var tvMenuInfo: TextView
@@ -91,6 +107,35 @@ class BattleActivity : AndroidApplication() {
         btnKeluar = findViewById(R.id.btnKeluar)
         btnLatih = findViewById(R.id.btnLatih)
         panelKerajaan = findViewById(R.id.panelKerajaan)
+        panelLatih = findViewById(R.id.panelLatih)
+        tvLatihJudul = findViewById(R.id.tvLatihJudul)
+        tvLatihInfo = findViewById(R.id.tvLatihInfo)
+        btnLatihModeBiasa =
+            findViewById(R.id.btnLatihModeBiasa)
+        btnLatihModeInstan =
+            findViewById(R.id.btnLatihModeInstan)
+        btnPaket1 = findViewById(R.id.btnPaket1)
+        btnPaket2 = findViewById(R.id.btnPaket2)
+        btnPaket3 = findViewById(R.id.btnPaket3)
+        btnPaketSemua = findViewById(R.id.btnPaketSemua)
+        findViewById<Button>(R.id.btnLatihTutup)
+            .setOnClickListener {
+                panelLatih.visibility = View.GONE
+            }
+        btnLatihModeBiasa.setOnClickListener {
+            latihInstanMode = false
+            segarkanPanelLatih()
+        }
+        btnLatihModeInstan.setOnClickListener {
+            latihInstanMode = true
+            segarkanPanelLatih()
+        }
+        btnPaket1.setOnClickListener { beliPaketLatih(0) }
+        btnPaket2.setOnClickListener { beliPaketLatih(1) }
+        btnPaket3.setOnClickListener { beliPaketLatih(2) }
+        btnPaketSemua.setOnClickListener {
+            beliPaketLatihSemua()
+        }
         tvMenuJudul = findViewById(R.id.tvMenuJudul)
         tvMenuStatus = findViewById(R.id.tvMenuStatus)
         tvMenuInfo = findViewById(R.id.tvMenuInfo)
@@ -164,7 +209,9 @@ class BattleActivity : AndroidApplication() {
                 ).show()
             }
         }
-        btnLatih.setOnClickListener { dialogLatih() }
+        btnLatih.setOnClickListener {
+            bukaPanelLatih(false)
+        }
         handler.post(penyegar)
     }
 
@@ -176,29 +223,49 @@ class BattleActivity : AndroidApplication() {
             "${detik / 60} mnt ${detik % 60} dtk"
         }
 
-    /**
-     * Dialog pilihan paket latihan (v3): biaya 1 emas
-     * per prajurit, selesai 1 unit (100 prajurit) per
-     * 2 detik, mengalir masuk garnisun kerajaanmu.
-     * Sejak v4.6 dialog ini juga menulis RINCIAN
-     * antrean: berapa prajurit yang sudah dipesan
-     * tapi belum jadi, dan perkiraan waktu selesainya
-     * (permintaan pengguna).
-     */
-    private fun dialogLatih() {
+    // ===== Panel LATIH ala dalam-game (v4.7) =====
+    // Menggantikan dialog Android (permintaan
+    // pengguna: dialognya bermasalah — daftar paket
+    // latihnya hilang). Panel melayang yang sama
+    // gayanya dengan panel kerajaan: isinya hidup
+    // (emas & antrean diperbarui tiap 50 ms), paket
+    // yang tak terjangkau padam, dan panel TETAP
+    // terbuka setelah membeli.
+
+    private fun bukaPanelLatih(instan: Boolean) {
         val sim = game.sim
         if (sim.pemainKubu().kerajaan.hancur) {
-            Toast.makeText(
-                this,
-                "Kerajaanmu sudah hancur — tak bisa melatih",
-                Toast.LENGTH_SHORT
-            ).show()
+            kabarToast(
+                "Kerajaanmu sudah hancur — tak bisa melatih"
+            )
+            return
+        }
+        latihInstanMode = instan
+        tutupPanel()
+        panelLatih.visibility = View.VISIBLE
+        segarkanPanelLatih()
+    }
+
+    private fun segarkanPanelLatih() {
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            panelLatih.visibility = View.GONE
             return
         }
         val emas = sim.emasPemain()
+        val per = if (latihInstanMode) {
+            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
+        } else {
+            MesinPerang.BIAYA_LATIH_PER_PRAJURIT
+        }
+        tvLatihJudul.text = if (latihInstanMode) {
+            "⚡ Latih Instan"
+        } else {
+            "🎖️ Latih Pasukan"
+        }
         val antre = sim.antreanLatihPemain()
         val rincianAntre = if (antre > 0L) {
-            "📋 Antrean latihan: " +
+            "📋 Antrean: " +
                 MesinPerang.formatAngka(antre) +
                 " prajurit belum jadi (±" +
                 formatDurasi((antre + 49L) / 50L) +
@@ -206,113 +273,98 @@ class BattleActivity : AndroidApplication() {
         } else {
             "📋 Antrean latihan kosong"
         }
-        val paket = longArrayOf(1_000L, 5_000L, 25_000L, emas)
-        val label = arrayOf(
-            "Latih 1.000 prajurit — 🪙 1.000 — ±20 detik",
-            "Latih 5.000 prajurit — 🪙 5.000 — ±1 mnt 40 dtk",
-            "Latih 25.000 prajurit — 🪙 25.000 — ±8 mnt 20 dtk",
-            "Latih dengan SEMUA emas (" +
-                "🪙 ${MesinPerang.formatAngka(emas)})"
-        )
-        AlertDialog.Builder(this)
-            .setTitle(
-                "🎖️ Latih Pasukan — emasmu " +
-                    "🪙 ${MesinPerang.formatAngka(emas)}"
-            )
-            .setMessage(rincianAntre)
-            .setItems(label) { _, i ->
-                val jumlah = paket[i]
-                if (jumlah <= 0L || !sim.latihPemain(jumlah)) {
-                    Toast.makeText(
-                        this,
-                        "Emasmu tak cukup untuk paket itu",
-                        Toast.LENGTH_SHORT
-                    ).show()
+        tvLatihInfo.text =
+            "🪙 Emasmu: ${MesinPerang.formatAngka(emas)}" +
+                "\n" + rincianAntre + "\n" +
+                if (latihInstanMode) {
+                    "⚡ 🪙 $per/prajurit — langsung jadi, " +
+                        "tanpa antre"
                 } else {
-                    Toast.makeText(
-                        this,
-                        "🎖️ ${MesinPerang.formatAngka(jumlah)} " +
-                            "prajurit masuk antrean latihan",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    "🎖️ 🪙 $per/prajurit — 100 prajurit " +
+                        "per 2 detik"
                 }
-            }
-            .setNeutralButton("⚡ Instan") { _, _ ->
-                dialogLatihInstan()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
-    }
-
-    /**
-     * Dialog LATIH INSTAN (v4.6): seperti menu latih
-     * biasa, tapi prajurit LANGSUNG JADI masuk garnisun
-     * tanpa antre — biayanya 3× lipat (3 emas per
-     * prajurit).
-     */
-    private fun dialogLatihInstan() {
-        val sim = game.sim
-        if (sim.pemainKubu().kerajaan.hancur) {
-            Toast.makeText(
-                this,
-                "Kerajaanmu sudah hancur — tak bisa melatih",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
+        btnLatihModeBiasa.isEnabled = latihInstanMode
+        btnLatihModeInstan.isEnabled = !latihInstanMode
+        val tombolPaket =
+            listOf(btnPaket1, btnPaket2, btnPaket3)
+        for ((i, btn) in tombolPaket.withIndex()) {
+            val jumlah = paketLatih[i]
+            btn.text = MesinPerang.formatAngka(jumlah) +
+                " • 🪙 " +
+                MesinPerang.formatAngka(jumlah * per)
+            btn.isEnabled = emas >= jumlah * per
         }
-        val emas = sim.emasPemain()
-        val per =
-            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
-        val paket = longArrayOf(
-            1_000L, 5_000L, 25_000L, emas / per
-        )
-        val label = arrayOf(
-            "⚡ 1.000 prajurit — 🪙 " +
-                MesinPerang.formatAngka(1_000L * per) +
-                " — LANGSUNG JADI",
-            "⚡ 5.000 prajurit — 🪙 " +
-                MesinPerang.formatAngka(5_000L * per) +
-                " — LANGSUNG JADI",
-            "⚡ 25.000 prajurit — 🪙 " +
-                MesinPerang.formatAngka(25_000L * per) +
-                " — LANGSUNG JADI",
-            "⚡ SEMUA emas (🪙 " +
+        btnPaketSemua.text = if (latihInstanMode) {
+            "SEMUA EMAS (🪙 " +
                 MesinPerang.formatAngka(emas) + " → " +
                 MesinPerang.formatAngka(emas / per) +
                 " prajurit)"
-        )
-        AlertDialog.Builder(this)
-            .setTitle(
-                "⚡ Latih Instan — 🪙 $per/prajurit — " +
-                    "emasmu 🪙 ${MesinPerang.formatAngka(emas)}"
-            )
-            .setMessage(
-                "Prajurit langsung masuk garnisun detik " +
-                    "ini juga, tanpa antre."
-            )
-            .setItems(label) { _, i ->
-                val jumlah = paket[i]
-                if (jumlah <= 0L ||
-                    !sim.latihInstanPemain(jumlah)
-                ) {
-                    Toast.makeText(
-                        this,
-                        "Emasmu tak cukup untuk paket itu",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        this,
-                        "⚡ ${MesinPerang.formatAngka(jumlah)} " +
-                            "prajurit langsung bergabung " +
-                            "ke garnisunmu!",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-            .setNegativeButton("Batal", null)
-            .show()
+        } else {
+            "SEMUA EMAS (🪙 " +
+                MesinPerang.formatAngka(emas) + ")"
+        }
+        btnPaketSemua.isEnabled = emas >= per
     }
+
+    private fun beliPaketLatih(indeksPaket: Int) {
+        val sim = game.sim
+        val jumlah = paketLatih[indeksPaket]
+        val sukses = if (latihInstanMode) {
+            sim.latihInstanPemain(jumlah)
+        } else {
+            sim.latihPemain(jumlah)
+        }
+        if (!sukses) {
+            kabarToast("Emasmu tak cukup untuk paket itu")
+        } else {
+            kabarToast(
+                if (latihInstanMode) {
+                    "⚡ ${MesinPerang.formatAngka(jumlah)} " +
+                        "prajurit langsung bergabung " +
+                        "ke garnisunmu!"
+                } else {
+                    "🎖️ ${MesinPerang.formatAngka(jumlah)} " +
+                        "prajurit masuk antrean latihan"
+                }
+            )
+        }
+        segarkanPanelLatih()
+    }
+
+    private fun beliPaketLatihSemua() {
+        val sim = game.sim
+        val per = if (latihInstanMode) {
+            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
+        } else {
+            MesinPerang.BIAYA_LATIH_PER_PRAJURIT
+        }
+        val jumlah = sim.emasPemain() / per
+        if (jumlah <= 0L) {
+            kabarToast("Emasmu tak cukup")
+            return
+        }
+        val sukses = if (latihInstanMode) {
+            sim.latihInstanPemain(jumlah)
+        } else {
+            sim.latihPemain(jumlah)
+        }
+        if (!sukses) {
+            kabarToast("Emasmu tak cukup")
+        } else {
+            kabarToast(
+                if (latihInstanMode) {
+                    "⚡ ${MesinPerang.formatAngka(jumlah)} " +
+                        "prajurit langsung bergabung " +
+                        "ke garnisunmu!"
+                } else {
+                    "🎖️ ${MesinPerang.formatAngka(jumlah)} " +
+                        "prajurit masuk antrean latihan"
+                }
+            )
+        }
+        segarkanPanelLatih()
+    }
+
 
     override fun onPause() {
         super.onPause()
@@ -455,6 +507,9 @@ class BattleActivity : AndroidApplication() {
         if (menuIndeks >= 0 || menuIndeksPasukan >= 0) {
             segarkanPanel()
         }
+        if (panelLatih.visibility == View.VISIBLE) {
+            segarkanPanelLatih()
+        }
         // Label-label mengikuti posisi dunia pasukan/kerajaan.
         val posisi = game.posisiLabel()
         if (posisi.size == labelViews.size) {
@@ -567,6 +622,7 @@ class BattleActivity : AndroidApplication() {
         menuIndeks = indeks
         menuIndeksPasukan = -1
         menuModeJumlah = 0
+        panelLatih.visibility = View.GONE
         panelKerajaan.visibility = View.VISIBLE
         segarkanPanel()
     }
@@ -580,6 +636,7 @@ class BattleActivity : AndroidApplication() {
         menuIndeksPasukan = indeks
         menuIndeks = -1
         menuModeJumlah = 0
+        panelLatih.visibility = View.GONE
         panelKerajaan.visibility = View.VISIBLE
         segarkanPanel()
     }
@@ -708,10 +765,10 @@ class BattleActivity : AndroidApplication() {
                 }
                 aksiMenuC = aturTombolMenu(
                     btnMenuC, "🎖️ Latih"
-                ) { dialogLatih() }
+                ) { bukaPanelLatih(false) }
                 aksiMenuD = aturTombolMenu(
                     btnMenuD, "⚡ Latih Instan"
-                ) { dialogLatihInstan() }
+                ) { bukaPanelLatih(true) }
             }
             sim.adaPermintaanDari(indeks) -> {
                 aksiMenuA = aturTombolMenu(
