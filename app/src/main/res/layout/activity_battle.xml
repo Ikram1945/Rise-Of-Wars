@@ -343,6 +343,20 @@
             android:textColor="#FFFFFF"
             android:textSize="11sp" />
 
+        <Button
+            android:id="@+id/btnLatihGantiJenis"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_panel_wars"
+            android:backgroundTint="@null"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="⬅ Ganti Jenis"
+            android:textAllCaps="false"
+            android:textColor="#82B1FF"
+            android:textSize="10sp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -445,6 +459,84 @@
             android:textAllCaps="false"
             android:textColor="#E8C33D"
             android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Panel PILIH JENIS LATIH (v5.5): sebelum masuk
+         menu latihan, pemain memilih dulu melatih
+         INFANTRI atau BERKUDA. -->
+    <LinearLayout
+        android:id="@+id/panelPilihLatih"
+        android:layout_width="300dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="10dp"
+        android:layout_marginBottom="64dp"
+        android:background="@drawable/bg_panel_wars"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="🎖️ Latih Pasukan"
+                android:textColor="#E8C33D"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnPilihLatihTutup"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_tombol_apung"
+                android:backgroundTint="@null"
+                android:padding="0dp"
+                android:text="✕"
+                android:textAllCaps="false"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Pilih jenis pasukan yang ingin dilatih:"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnPilihInfantri"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_panel_wars"
+            android:backgroundTint="@null"
+            android:padding="0dp"
+            android:text="🗡️ INFANTRI — 🪙 1/prajurit"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnPilihBerkuda"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_panel_wars"
+            android:backgroundTint="@null"
+            android:padding="0dp"
+            android:text="🐎 BERKUDA — 🪙 2/prajurit, 1,6× lebih cepat"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -593,15 +685,49 @@
             android:textColor="#FFFFFF"
             android:textSize="11sp" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="🗡️ Infantri"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
         <SeekBar
             android:id="@+id/sbRsJumlah"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="2dp"
             android:max="100" />
 
         <TextView
             android:id="@+id/tvRsJumlah"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Sembuhkan: 0"
+            android:textColor="#82B1FF"
+            android:textSize="11sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="🐎 Berkuda"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <SeekBar
+            android:id="@+id/sbRsJumlahKuda"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/tvRsJumlahKuda"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -801,6 +927,19 @@
             android:backgroundTint="@null"
             android:padding="0dp"
             android:text="⚔️"
+            android:textAllCaps="false"
+            android:textSize="19sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnKeluarKuda"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_tombol_apung"
+            android:backgroundTint="@null"
+            android:padding="0dp"
+            android:text="🐎"
             android:textAllCaps="false"
             android:textSize="19sp"
             android:visibility="gone" />

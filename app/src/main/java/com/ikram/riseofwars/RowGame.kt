@@ -57,7 +57,7 @@ class RowGame : ApplicationAdapter() {
 
     /** Ketukan pada pasukan lapangan (v4.3): indeks kubu
      *  pemilik pasukan yang diketuk. */
-    var onKetukPasukan: ((Int) -> Unit)? = null
+    var onKetukPasukan: ((Int, Boolean) -> Unit)? = null
 
     private fun tangkap(t: Throwable) {
         if (kesalahan == null) {
@@ -81,6 +81,11 @@ class RowGame : ApplicationAdapter() {
     private val hutan = mutableListOf<FloatArray>()
     private val warnaKubu = mutableMapOf<SimDunia.Kubu, Color>()
     private val warnaKubuGelap = mutableMapOf<SimDunia.Kubu, Color>()
+
+    /** Pasukan pemain yang sedang diseret jarinya
+     *  (v5.5: bisa infantri atau berkuda). */
+    private var pasukanDiseret: SimDunia.PasukanLapangan? =
+        null
 
     // Sentuhan: 0 diam, 1 seret pasukan, 2 geser, 3 cubit.
     private var modeSentuh: Int = 0
@@ -191,11 +196,17 @@ class RowGame : ApplicationAdapter() {
         Gdx.gl.glClearColor(0.03f, 0.07f, 0.16f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
         kamera.update()
-        renderer.projectionMatrix = kamera.combined
-        gambarDuniaIsi()
-        renderer.projectionMatrix = kamera.combined
-        gambarDuniaGaris()
-        gambarMinimap()
+        // Gambar di bawah kunci yang sama dengan
+        // langkah & simpan/muat (v5.5): daftar unit
+        // tidak berubah di tengah iterasi gambar —
+        // akar ConcurrentModificationException.
+        synchronized(sim.kunci) {
+            renderer.projectionMatrix = kamera.combined
+            gambarDuniaIsi()
+            renderer.projectionMatrix = kamera.combined
+            gambarDuniaGaris()
+            gambarMinimap()
+        }
     }
 
     override fun dispose() {
@@ -207,8 +218,9 @@ class RowGame : ApplicationAdapter() {
     // ===== Label untuk lapisan Android =====
 
     /**
-     * Posisi layar (piksel Android, asal kiri-atas) untuk
-     * 20 label: per kubu [label pasukan, label kerajaan].
+     * Posisi layar (piksel Android, asal kiri-atas):
+     * per kubu [label infantri, label BERKUDA,
+     * label kerajaan] (v5.5: tiga per kubu).
      */
     fun posisiLabel(): List<InfoLabel> {
         if (!siapRender) return emptyList()
@@ -218,6 +230,12 @@ class RowGame : ApplicationAdapter() {
             val p = kubu.pasukan
             if (p != null && !p.musnah) {
                 hasil.add(proyeksi(p.x, p.y - 118f, v))
+            } else {
+                hasil.add(InfoLabel(0f, 0f, false))
+            }
+            val pk = kubu.pasukanKuda
+            if (pk != null && !pk.musnah) {
+                hasil.add(proyeksi(pk.x, pk.y - 118f, v))
             } else {
                 hasil.add(InfoLabel(0f, 0f, false))
             }
@@ -333,7 +351,7 @@ class RowGame : ApplicationAdapter() {
         // Pasukan gugur (mayat) lalu pasukan hidup, urut y.
         val semuaPasukan = mutableListOf<SimDunia.PasukanLapangan>()
         for (kubu in sim.kubus) {
-            kubu.pasukan?.let { semuaPasukan.add(it) }
+            semuaPasukan.addAll(kubu.semuaPasukan())
         }
         semuaPasukan.addAll(sim.pasukanGugur)
         semuaPasukan.sortBy { it.y }
@@ -343,7 +361,7 @@ class RowGame : ApplicationAdapter() {
         }
         // Konvoi (v4): rombongan kecil berwarna kubu
         // pengirim; gerobak emas digambar persegi emas.
-        for (kv in sim.konvois) {
+        for (kv in ArrayList(sim.konvois)) {
             if (!terlihat(kv.x, kv.y)) continue
             val warna = warnaKubu[kv.dari]!!
             // Goyangan gerobak saat berjalan (v4.4).
@@ -377,7 +395,7 @@ class RowGame : ApplicationAdapter() {
         // Rombongan tambang (v4.8): kelompok kecil
         // berwarna kubu pemilik; saat bekerja mereka
         // berayun seperti mengayunkan beliung.
-        for (pt in sim.pasukanTambangs) {
+        for (pt in ArrayList(sim.pasukanTambangs)) {
             if (!terlihat(pt.x, pt.y)) continue
             gambarPasukanTambang(pt)
         }
@@ -385,7 +403,7 @@ class RowGame : ApplicationAdapter() {
         // prajurit seperti pasukan biasa — hanya jauh
         // lebih banyak (koreksi pengguna v4.3.1: bukan
         // bola besar).
-        for (r in sim.rallies) {
+        for (r in ArrayList(sim.rallies)) {
             if (!r.meluncur || !terlihat(r.x, r.y)) continue
             gambarRally(r)
         }
@@ -624,6 +642,100 @@ class RowGame : ApplicationAdapter() {
                 )
                 continue
             }
+            if (p.berkuda) {
+                // Sosok BERKUDA (v5.5): kuda digambar
+                // dari lingkaran-lingkaran (badan
+                // memanjang searah hadap, leher &
+                // kepala di depan, ekor di belakang),
+                // penunggang berwarna kubu di atasnya;
+                // animasi derap & tusukan penunggang
+                // meniru infantri.
+                val derap = if (p.bergerak) {
+                    sin(sim.tick * 0.6f + pr.fase * 2.1f) *
+                        2.0f
+                } else {
+                    0f
+                }
+                val by = wy + derap * 0.4f
+                // Kaki: empat lingkaran kecil gelap di
+                // bawah badan, bergeser bergantian.
+                renderer.color = gelap
+                val geserKaki = derap * 1.6f
+                renderer.circle(
+                    wx + cosA * 6f - sinA * 3.5f +
+                        cosA * geserKaki,
+                    by + 7.5f, 2.4f, 6
+                )
+                renderer.circle(
+                    wx + cosA * 6f + sinA * 3.5f -
+                        cosA * geserKaki,
+                    by + 7.5f, 2.4f, 6
+                )
+                renderer.circle(
+                    wx - cosA * 6f - sinA * 3.5f -
+                        cosA * geserKaki,
+                    by + 7.5f, 2.4f, 6
+                )
+                renderer.circle(
+                    wx - cosA * 6f + sinA * 3.5f +
+                        cosA * geserKaki,
+                    by + 7.5f, 2.4f, 6
+                )
+                // Badan kuda (gelap) memanjang.
+                renderer.circle(
+                    wx - cosA * 6.5f, by - sinA * 6.5f,
+                    7.5f, 9
+                )
+                renderer.circle(wx, by, 8.5f, 10)
+                renderer.circle(
+                    wx + cosA * 6.5f, by + sinA * 6.5f,
+                    7.5f, 9
+                )
+                // Ekor & kepala kuda.
+                renderer.circle(
+                    wx - cosA * 12.5f,
+                    by - sinA * 12.5f + 2.5f, 3f, 6
+                )
+                renderer.circle(
+                    wx + cosA * 13f,
+                    by + sinA * 13f - 3.5f, 4.2f, 7
+                )
+                renderer.circle(
+                    wx + cosA * 16.5f,
+                    by + sinA * 16.5f - 2f, 2.6f, 6
+                )
+                // Penunggang: badan warna kubu +
+                // kepala, mencondong saat menusuk.
+                val condong = if (percik) 2.5f else 0f
+                renderer.color = warna
+                renderer.circle(
+                    wx + cosA * condong,
+                    by + sinA * condong - 8f, 5.2f, 8
+                )
+                if (detail >= 1) {
+                    renderer.color =
+                        Color.valueOf("#FFCC80")
+                    renderer.circle(
+                        wx + cosA * (2.5f + condong),
+                        by + sinA * (2.5f + condong) - 13.5f,
+                        3.4f, 7
+                    )
+                }
+                if (percik) {
+                    renderer.color =
+                        Color(1f, 1f, 1f, 0.85f)
+                    renderer.circle(
+                        wx + cosA * u * 1.9f,
+                        wy + sinA * u * 1.9f, 2.6f, 6
+                    )
+                }
+                if (pr.kilat > 0) {
+                    renderer.color =
+                        Color(1f, 1f, 1f, 0.55f)
+                    renderer.circle(wx, by, u * 1.4f, 10)
+                }
+                continue
+            }
             renderer.color = warna
             renderer.circle(wx, wy, u, 10)
             if (detail >= 1) {
@@ -752,22 +864,27 @@ class RowGame : ApplicationAdapter() {
             }
         }
         // Cincin emas penanda formasi rally (v4.3.1).
-        for (r in sim.rallies) {
+        for (r in ArrayList(sim.rallies)) {
             if (!r.meluncur) continue
             renderer.color = Color(0.91f, 0.76f, 0.24f, 0.8f)
             renderer.circle(r.x, r.y, 158f, 44)
         }
         // Cincin pasukan pemain + garis perintah seret.
         val pemain = sim.pemainKubu()
-        val pp = pemain.pasukan
-        if (pp != null && !pp.musnah) {
+        for (pp in pemain.semuaPasukan()) {
+            if (pp.musnah) continue
             renderer.color = Color(1f, 1f, 1f, 0.65f)
             renderer.circle(pp.x, pp.y, 94f, 36)
-            if (modeSentuh == 1) {
-                renderer.color = Color.valueOf("#FFC93D")
-                renderer.line(pp.x, pp.y, seretDuniaX, seretDuniaY)
-                renderer.circle(seretDuniaX, seretDuniaY, 12f, 16)
-            }
+        }
+        val diseret = pasukanDiseret
+        if (modeSentuh == 1 && diseret != null &&
+            !diseret.musnah
+        ) {
+            renderer.color = Color.valueOf("#FFC93D")
+            renderer.line(
+                diseret.x, diseret.y, seretDuniaX, seretDuniaY
+            )
+            renderer.circle(seretDuniaX, seretDuniaY, 12f, 16)
         }
         // Tombak baris depan (detail dekat saja).
         if (kamera.zoom < 0.95f) {
@@ -776,6 +893,8 @@ class RowGame : ApplicationAdapter() {
             for (kubu in sim.kubus) {
                 kubu.pasukan?.let { semua.add(it) }
             }
+            // (Kavaleri tanpa tombak: sosok kudanya
+            // sudah khas.)
             for (p in semua) {
                 val cosA = cos(p.arah)
                 val sinA = sin(p.arah)
@@ -833,12 +952,13 @@ class RowGame : ApplicationAdapter() {
                 kiri + k.x * skala - 4f, atas + k.y * skala - 4f,
                 8f, 8f
             )
-            val p = kubu.pasukan ?: continue
-            if (p.musnah) continue
-            renderer.circle(
-                kiri + p.x * skala, atas + p.y * skala,
-                if (kubu.pemain) 6f else 4.5f, 10
-            )
+            for (p in kubu.semuaPasukan()) {
+                if (p.musnah) continue
+                renderer.circle(
+                    kiri + p.x * skala, atas + p.y * skala,
+                    if (kubu.pemain) 6f else 4.5f, 10
+                )
+            }
         }
         renderer.end()
         renderer.begin(ShapeRenderer.ShapeType.Line)
@@ -876,11 +996,18 @@ class RowGame : ApplicationAdapter() {
                 turunY = screenY
                 turunWaktu = System.currentTimeMillis()
                 val dunia = keDunia(screenX.toFloat(), screenY.toFloat())
-                val pp = sim.pemainKubu().pasukan
-                if (pp != null && !pp.musnah &&
-                    hypot(dunia.x - pp.x, dunia.y - pp.y) < 150f
-                ) {
+                val pp = sim.pemainKubu().semuaPasukan()
+                    .filter { !it.musnah }
+                    .minByOrNull {
+                        hypot(dunia.x - it.x, dunia.y - it.y)
+                    }
+                    ?.takeIf {
+                        hypot(dunia.x - it.x, dunia.y - it.y) <
+                            150f
+                    }
+                if (pp != null) {
                     modeSentuh = 1
+                    pasukanDiseret = pp
                     seretDuniaX = dunia.x
                     seretDuniaY = dunia.y
                 } else {
@@ -975,24 +1102,27 @@ class RowGame : ApplicationAdapter() {
                     // Tak kena kerajaan: coba pasukan
                     // lapangan (menu pasukan, v4.3).
                     val kenaPasukan = sim.kubus
-                        .filter {
-                            it.pasukan != null &&
-                                !it.pasukan!!.musnah
+                        .flatMap { kb ->
+                            kb.semuaPasukan().map { kb to it }
                         }
-                        .minByOrNull {
+                        .filter { !it.second.musnah }
+                        .minByOrNull { (_, ps) ->
                             hypot(
-                                it.pasukan!!.x - dunia.x,
-                                it.pasukan!!.y - dunia.y
+                                ps.x - dunia.x,
+                                ps.y - dunia.y
                             )
                         }
-                        ?.takeIf {
+                        ?.takeIf { (_, ps) ->
                             hypot(
-                                it.pasukan!!.x - dunia.x,
-                                it.pasukan!!.y - dunia.y
+                                ps.x - dunia.x,
+                                ps.y - dunia.y
                             ) < 130f
                         }
                     if (kenaPasukan != null) {
-                        onKetukPasukan?.invoke(kenaPasukan.indeks)
+                        onKetukPasukan?.invoke(
+                            kenaPasukan.first.indeks,
+                            kenaPasukan.second.berkuda
+                        )
                     } else {
                         // Terakhir: tambang (v4.8).
                         val kenaTambang = sim.tambangs
@@ -1018,7 +1148,17 @@ class RowGame : ApplicationAdapter() {
                 }
             }
             if (modeSentuh == 1 && pointer == 0) {
-                sim.perintahGerakPemain(seretDuniaX, seretDuniaY)
+                val pd = pasukanDiseret
+                if (pd != null) {
+                    sim.perintahGerakPasukan(
+                        pd, seretDuniaX, seretDuniaY
+                    )
+                } else {
+                    sim.perintahGerakPemain(
+                        seretDuniaX, seretDuniaY
+                    )
+                }
+                pasukanDiseret = null
                 modeSentuh = 0
             } else if (modeSentuh == 3 && pointer <= 1) {
                 val sisa = if (pointer == 0) 1 else 0

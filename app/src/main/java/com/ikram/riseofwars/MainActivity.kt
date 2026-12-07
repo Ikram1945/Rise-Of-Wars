@@ -173,13 +173,27 @@ class MainActivity : AndroidApplication() {
                     "separuh hartanya kepada para penyerang di " +
                     "sekitarnya.\n\n" +
                     "🎖️ LATIH: belanjakan emasmu untuk melatih " +
-                    "pasukan lewat ikon 🎖️ di kanan bawah — " +
-                    "1 emas per prajurit, selesai 100 prajurit " +
-                    "tiap 2 detik, langsung masuk garnisun. " +
-                    "Ada juga ⚡ LATIH INSTAN (3 emas per " +
-                    "prajurit, langsung jadi). Bot juga " +
-                    "menjarah dan berlatih, jadi jangan biarkan " +
-                    "emasmu menganggur untuk dirampas.\n\n" +
+                    "pasukan lewat tombol 🎖️ di 🏰 MENU " +
+                    "KERAJAAN — pilih dulu jenisnya: 🗡️ " +
+                    "INFANTRI 1 emas per prajurit atau 🐎 " +
+                    "BERKUDA 2 emas per prajurit (1,6× lebih " +
+                    "cepat di peta!). Selesai 100 prajurit " +
+                    "tiap 2 detik, masuk garnisun jenisnya. " +
+                    "Ada juga ⚡ LATIH INSTAN (3× harga, " +
+                    "langsung jadi). Kerajaanmu bisa " +
+                    "mengeluarkan DUA pasukan sekaligus: " +
+                    "infantri (ikon ⚔️) dan kavaleri (ikon " +
+                    "🐎). Bot juga menjarah dan berlatih, " +
+                    "jadi jangan biarkan emasmu menganggur " +
+                    "untuk dirampas.\n\n" +
+                    "🏥 RUMAH SAKIT: korban bertarung di " +
+                    "lapangan tidak mati — mereka masuk " +
+                    "rumah sakit (menyerang kerajaan: separuh " +
+                    "mati). Sembuhkan mereka dari 🏰 MENU " +
+                    "KERAJAAN → 🏥, atur dua SeekBar (infantri " +
+                    "& berkuda), 1 emas per 2 prajurit, " +
+                    "instan. RS Lv 1 menampung 100 rb — " +
+                    "penuh berarti korban berikutnya mati.\n\n" +
                     "🛡️ BRANKAS: buka 🏰 MENU KERAJAAN (ikon " +
                     "kastil kanan bawah) untuk melihat & " +
                     "meng-upgrade brankasmu. Emas sampai batas " +

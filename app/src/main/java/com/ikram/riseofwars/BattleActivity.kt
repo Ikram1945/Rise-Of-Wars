@@ -37,6 +37,8 @@ class BattleActivity : AndroidApplication() {
     private lateinit var tvPeringatan: TextView
     private lateinit var btnMasuk: Button
     private lateinit var btnKeluar: Button
+    private lateinit var btnKeluarKuda: Button
+    private lateinit var panelPilihLatih: View
     private lateinit var panelKerajaan: View
     private lateinit var panelLatih: View
     private lateinit var panelMenuKerajaan: View
@@ -51,6 +53,18 @@ class BattleActivity : AndroidApplication() {
 
     /** Pilihan jumlah sembuh di panel rumah sakit. */
     private var rsPilihan: Long = 0L
+
+    /** Pilihan sembuh BERKUDA + seekbar & labelnya. */
+    private var rsPilihanKuda: Long = 0L
+    private lateinit var sbRsJumlahKuda: SeekBar
+    private lateinit var tvRsJumlahKuda: TextView
+
+    /** Jenis yang sedang dilatih di panel latih. */
+    private var latihKudaMode = false
+
+    /** Panel pasukan yang terbuka milik pasukan
+     *  berkuda? (v5.5) */
+    private var menuPasukanKuda = false
     private lateinit var tvLatihJudul: TextView
     private lateinit var tvLatihInfo: TextView
     private lateinit var tvBrankasInfo: TextView
@@ -151,10 +165,10 @@ class BattleActivity : AndroidApplication() {
         btnLatihDiMenu = findViewById(R.id.btnLatihDiMenu)
         btnLatihDiMenu.setOnClickListener {
             // Ikon latih DI DALAM Menu Kerajaan (v5.3):
-            // menutup menu ini, membuka menu latihnya
-            // sendiri yang terpisah.
+            // menutup menu ini, membuka PILIHAN jenis
+            // dulu (v5.5): infantri atau berkuda.
             panelMenuKerajaan.visibility = View.GONE
-            bukaPanelLatih(false)
+            bukaPilihLatih()
         }
         btnHospitalDiMenu =
             findViewById(R.id.btnHospitalDiMenu)
@@ -168,12 +182,36 @@ class BattleActivity : AndroidApplication() {
         panelRumahSakit = findViewById(R.id.panelRumahSakit)
         tvRsInfo = findViewById(R.id.tvRsInfo)
         sbRsJumlah = findViewById(R.id.sbRsJumlah)
+        sbRsJumlahKuda = findViewById(R.id.sbRsJumlahKuda)
+        tvRsJumlahKuda = findViewById(R.id.tvRsJumlahKuda)
+        sbRsJumlahKuda.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    sb: SeekBar?, progres: Int,
+                    dariPengguna: Boolean
+                ) {
+                    rsPilihanKuda = progres.toLong()
+                    segarkanLabelRs()
+                }
+
+                override fun onStartTrackingTouch(
+                    sb: SeekBar?
+                ) {
+                }
+
+                override fun onStopTrackingTouch(
+                    sb: SeekBar?
+                ) {
+                }
+            }
+        )
         tvRsJumlah = findViewById(R.id.tvRsJumlah)
         btnRsSembuhkan = findViewById(R.id.btnRsSembuhkan)
         btnRsUpgrade = findViewById(R.id.btnRsUpgrade)
         findViewById<Button>(R.id.btnRsTutup)
             .setOnClickListener {
                 panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
             }
         sbRsJumlah.setOnSeekBarChangeListener(
             object : SeekBar.OnSeekBarChangeListener {
@@ -197,12 +235,15 @@ class BattleActivity : AndroidApplication() {
             }
         )
         btnRsSembuhkan.setOnClickListener {
-            val gagal = game.sim.pemainSembuhkan(rsPilihan)
+            val totalPilihan = rsPilihan + rsPilihanKuda
+            val gagal = game.sim.pemainSembuhkan(
+                rsPilihan, rsPilihanKuda
+            )
             if (gagal != null) {
                 kabarToast(gagal)
             } else {
                 kabarToast(
-                    "💉 ${MesinPerang.formatAngka(rsPilihan)} " +
+                    "💉 ${MesinPerang.formatAngka(totalPilihan)} " +
                         "prajurit sembuh ke garnisun!"
                 )
             }
@@ -223,6 +264,28 @@ class BattleActivity : AndroidApplication() {
         findViewById<Button>(R.id.btnMenuKerajaanTutup)
             .setOnClickListener {
                 panelMenuKerajaan.visibility = View.GONE
+            }
+        panelPilihLatih = findViewById(R.id.panelPilihLatih)
+        findViewById<Button>(R.id.btnPilihLatihTutup)
+            .setOnClickListener {
+                panelPilihLatih.visibility = View.GONE
+            }
+        findViewById<Button>(R.id.btnPilihInfantri)
+            .setOnClickListener {
+                bukaPanelLatih(
+                    instan = false, kuda = false
+                )
+            }
+        findViewById<Button>(R.id.btnPilihBerkuda)
+            .setOnClickListener {
+                bukaPanelLatih(
+                    instan = false, kuda = true
+                )
+            }
+        findViewById<Button>(R.id.btnLatihGantiJenis)
+            .setOnClickListener {
+                panelLatih.visibility = View.GONE
+                bukaPilihLatih()
             }
         tvLatihJudul = findViewById(R.id.tvLatihJudul)
         tvLatihInfo = findViewById(R.id.tvLatihInfo)
@@ -355,8 +418,8 @@ class BattleActivity : AndroidApplication() {
         game.onKetukKerajaan = { indeks ->
             runOnUiThread { bukaPanelKerajaan(indeks) }
         }
-        game.onKetukPasukan = { indeks ->
-            runOnUiThread { bukaPanelPasukan(indeks) }
+        game.onKetukPasukan = { indeks, kuda ->
+            runOnUiThread { bukaPanelPasukan(indeks, kuda) }
         }
         game.onKetukTambang = { indeks ->
             runOnUiThread { bukaPanelTambang(indeks) }
@@ -381,6 +444,16 @@ class BattleActivity : AndroidApplication() {
                 Toast.makeText(
                     this,
                     "Tak ada garnisun yang bisa keluar",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        btnKeluarKuda = findViewById(R.id.btnKeluarKuda)
+        btnKeluarKuda.setOnClickListener {
+            if (!game.sim.perintahKeluarKudaPemain()) {
+                Toast.makeText(
+                    this,
+                    "Tak ada garnisun kuda yang bisa keluar",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -418,6 +491,7 @@ class BattleActivity : AndroidApplication() {
         tutupPanel()
         panelLatih.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelMenuKerajaan.visibility = View.VISIBLE
@@ -427,14 +501,15 @@ class BattleActivity : AndroidApplication() {
     private fun segarkanMenuKerajaan() {
         val sim = game.sim
         val pemainK = sim.pemainKubu()
-        val antreM = sim.antreanLatihPemain()
+        val antreM = sim.antreanLatihPemain() +
+            sim.antreanLatihPemain(berkuda = true)
         btnLatihDiMenu.text = if (antreM > 0L) {
             "🎖️ Latih Pasukan • ⏳ " +
                 MesinPerang.formatAngka(antreM)
         } else {
             "🎖️ Latih Pasukan"
         }
-        val sakitM = pemainK.pasukanSakit
+        val sakitM = sim.totalPasien(pemainK)
         btnHospitalDiMenu.text = if (sakitM > 0L) {
             "🏥 Rumah Sakit • 🩹 " +
                 MesinPerang.formatAngka(sakitM)
@@ -491,17 +566,24 @@ class BattleActivity : AndroidApplication() {
         val pemainK = sim.pemainKubu()
         if (pemainK.kerajaan.hancur) {
             panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
             return
         }
         val sakit = pemainK.pasukanSakit
+        val sakitKuda = pemainK.pasukanSakitKuda
         val kapasitas = sim.kapasitasRumahSakit(pemainK)
         tvRsInfo.text =
             "🏥 Lv " +
                 "${pemainK.kerajaan.levelRumahSakit} • " +
                 "🩹 Pasien: " +
-                MesinPerang.formatAngka(sakit) +
+                MesinPerang.formatAngka(sakit + sakitKuda) +
                 " / " +
                 MesinPerang.formatAngka(kapasitas) +
+                " (🗡️ " +
+                MesinPerang.formatAngka(sakit) +
+                " • 🐎 " +
+                MesinPerang.formatAngka(sakitKuda) +
+                ")" +
                 "\n🪙 Emasmu: " +
                 MesinPerang.formatAngka(pemainK.emas) +
                 " • Sembuh: 1 emas per 2 prajurit, instan"
@@ -512,12 +594,24 @@ class BattleActivity : AndroidApplication() {
         val maksSeek = min(sakit, Int.MAX_VALUE.toLong())
             .toInt()
         sbRsJumlah.max = maksSeek
+        val maksSeekKuda = min(
+            sakitKuda, Int.MAX_VALUE.toLong()
+        ).toInt()
+        sbRsJumlahKuda.max = maksSeekKuda
         if (aturUlangSeek) {
             rsPilihan = sakit
             sbRsJumlah.progress = maksSeek
-        } else if (rsPilihan > sakit) {
-            rsPilihan = sakit
-            sbRsJumlah.progress = maksSeek
+            rsPilihanKuda = sakitKuda
+            sbRsJumlahKuda.progress = maksSeekKuda
+        } else {
+            if (rsPilihan > sakit) {
+                rsPilihan = sakit
+                sbRsJumlah.progress = maksSeek
+            }
+            if (rsPilihanKuda > sakitKuda) {
+                rsPilihanKuda = sakitKuda
+                sbRsJumlahKuda.progress = maksSeekKuda
+            }
         }
         val biayaU = sim.biayaUpgradeRumahSakit(pemainK)
         if (biayaU != null) {
@@ -536,19 +630,47 @@ class BattleActivity : AndroidApplication() {
 
     private fun segarkanLabelRs() {
         val sim = game.sim
-        val biaya = sim.biayaSembuh(rsPilihan)
+        val biaya = sim.biayaSembuh(rsPilihan) +
+            sim.biayaSembuh(rsPilihanKuda)
         tvRsJumlah.text =
             "Sembuhkan: " +
                 MesinPerang.formatAngka(rsPilihan) +
                 " prajurit"
+        tvRsJumlahKuda.text =
+            "Sembuhkan: " +
+                MesinPerang.formatAngka(rsPilihanKuda) +
+                " prajurit"
         btnRsSembuhkan.text =
-            "💉 Sembuhkan (🪙 " +
+            "💉 Sembuhkan Keduanya (🪙 " +
                 MesinPerang.formatAngka(biaya) + ")"
-        btnRsSembuhkan.isEnabled = rsPilihan > 0L &&
-            sim.pemainKubu().emas >= biaya
+        btnRsSembuhkan.isEnabled =
+            (rsPilihan > 0L || rsPilihanKuda > 0L) &&
+                sim.pemainKubu().emas >= biaya
     }
 
-    private fun bukaPanelLatih(instan: Boolean) {
+    /** Menu PILIH JENIS LATIH (v5.5): sebelum masuk
+     *  menu latihan, pemain memilih INFANTRI atau
+     *  BERKUDA dulu. */
+    private fun bukaPilihLatih() {
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            kabarToast(
+                "Kerajaanmu sudah hancur — tak bisa melatih"
+            )
+            return
+        }
+        tutupPanel()
+        panelLatih.visibility = View.GONE
+        panelTambang.visibility = View.GONE
+        panelMenuKerajaan.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
+        menuTambangIndeks = -1
+        panelPilihLatih.visibility = View.VISIBLE
+    }
+
+    private fun bukaPanelLatih(
+        instan: Boolean, kuda: Boolean = false
+    ) {
         val sim = game.sim
         if (sim.pemainKubu().kerajaan.hancur) {
             kabarToast(
@@ -557,10 +679,12 @@ class BattleActivity : AndroidApplication() {
             return
         }
         latihInstanMode = instan
+        latihKudaMode = kuda
         tutupPanel()
         panelTambang.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
         menuTambangIndeks = -1
         panelLatih.visibility = View.VISIBLE
         segarkanPanelLatih()
@@ -573,19 +697,27 @@ class BattleActivity : AndroidApplication() {
             return
         }
         val emas = sim.emasPemain()
-        val per = if (latihInstanMode) {
-            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
-        } else {
-            MesinPerang.BIAYA_LATIH_PER_PRAJURIT
+        val per = when {
+            latihInstanMode && latihKudaMode ->
+                MesinPerang
+                    .BIAYA_LATIH_INSTAN_KUDA_PER_PRAJURIT
+            latihInstanMode ->
+                MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
+            latihKudaMode ->
+                MesinPerang.BIAYA_LATIH_KUDA_PER_PRAJURIT
+            else -> MesinPerang.BIAYA_LATIH_PER_PRAJURIT
         }
         // Panel LATIH murni (v5.2): brankas sudah
-        // pindah ke Menu Kerajaan sendiri.
-        tvLatihJudul.text = if (latihInstanMode) {
-            "⚡ Latih Instan"
-        } else {
-            "🎖️ Latih Pasukan"
+        // pindah ke Menu Kerajaan sendiri. Judulnya
+        // menyebut JENIS yang dipilih (v5.5).
+        tvLatihJudul.text = when {
+            latihInstanMode && latihKudaMode ->
+                "⚡🐎 Latih Instan Berkuda"
+            latihInstanMode -> "⚡ Latih Instan Infantri"
+            latihKudaMode -> "🐎 Latih Berkuda"
+            else -> "🎖️ Latih Infantri"
         }
-        val antre = sim.antreanLatihPemain()
+        val antre = sim.antreanLatihPemain(latihKudaMode)
         val rincianAntre = if (antre > 0L) {
             "📋 Antrean: " +
                 MesinPerang.formatAngka(antre) +
@@ -632,9 +764,9 @@ class BattleActivity : AndroidApplication() {
         val sim = game.sim
         val jumlah = paketLatih[indeksPaket]
         val sukses = if (latihInstanMode) {
-            sim.latihInstanPemain(jumlah)
+            sim.latihInstanPemain(jumlah, latihKudaMode)
         } else {
-            sim.latihPemain(jumlah)
+            sim.latihPemain(jumlah, latihKudaMode)
         }
         if (!sukses) {
             kabarToast("Emasmu tak cukup untuk paket itu")
@@ -665,6 +797,7 @@ class BattleActivity : AndroidApplication() {
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.VISIBLE
         segarkanPanelTambang()
     }
@@ -761,10 +894,15 @@ class BattleActivity : AndroidApplication() {
 
     private fun beliPaketLatihSemua() {
         val sim = game.sim
-        val per = if (latihInstanMode) {
-            MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
-        } else {
-            MesinPerang.BIAYA_LATIH_PER_PRAJURIT
+        val per = when {
+            latihInstanMode && latihKudaMode ->
+                MesinPerang
+                    .BIAYA_LATIH_INSTAN_KUDA_PER_PRAJURIT
+            latihInstanMode ->
+                MesinPerang.BIAYA_LATIH_INSTAN_PER_PRAJURIT
+            latihKudaMode ->
+                MesinPerang.BIAYA_LATIH_KUDA_PER_PRAJURIT
+            else -> MesinPerang.BIAYA_LATIH_PER_PRAJURIT
         }
         val jumlah = sim.emasPemain() / per
         if (jumlah <= 0L) {
@@ -772,9 +910,9 @@ class BattleActivity : AndroidApplication() {
             return
         }
         val sukses = if (latihInstanMode) {
-            sim.latihInstanPemain(jumlah)
+            sim.latihInstanPemain(jumlah, latihKudaMode)
         } else {
-            sim.latihPemain(jumlah)
+            sim.latihPemain(jumlah, latihKudaMode)
         }
         if (!sukses) {
             kabarToast("Emasmu tak cukup")
@@ -800,7 +938,9 @@ class BattleActivity : AndroidApplication() {
         val sim = game.sim
         val pemain = sim.pemainKubu()
         var pasukanTotal = pemain.kerajaan.garnisun +
+            pemain.kerajaan.garnisunKuda +
             (pemain.pasukan?.kolam ?: 0L) +
+            (pemain.pasukanKuda?.kolam ?: 0L) +
             (pemain.kontingen?.kolam ?: 0L)
         for (pt in sim.pasukanTambangs) {
             if (pt.pemilik.pemain) {
@@ -927,6 +1067,15 @@ class BattleActivity : AndroidApplication() {
         btnKeluar.isEnabled = true
         btnKeluar.text =
             if (kontingen != null) "↩️" else "⚔️"
+        // Ikon BERKUDA (v5.5) di samping ikon infantri:
+        // tampil selama garnisun kuda bisa dikeluarkan.
+        btnKeluarKuda.visibility =
+            if (sim.pemainBisaKeluarKuda()) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        btnKeluarKuda.isEnabled = true
         // Umpan notifikasi ala RoK (v4): tiga kabar
         // terakhir bertumpuk, bukan satu baris berganti.
         if (sim.nomorPeristiwa != nomorPeristiwaTerakhir) {
@@ -983,7 +1132,7 @@ class BattleActivity : AndroidApplication() {
                 tv.visibility = View.VISIBLE
                 // Batas label kubu kini dinamis: jumlah
                 // kubu bertambah di v5 (16 kerajaan).
-                val batasKubu = sim.kubus.size * 2
+                val batasKubu = sim.kubus.size * 3
                 if (i >= batasKubu) {
                     // Label konvoi & rally: daftarnya dari
                     // helper yang sama dengan penggambar,
@@ -1045,16 +1194,25 @@ class BattleActivity : AndroidApplication() {
                     }
                     continue
                 }
-                val kubu = sim.kubus[i / 2]
+                val kubu = sim.kubus[i / 3]
                 val sekutu = !kubu.pemain &&
                     sim.beraliansi(sim.pemainKubu(), kubu)
-                tv.text = if (i % 2 == 0) {
+                tv.text = if (i % 3 == 0) {
                     val p = kubu.pasukan
                     if (p == null) {
                         ""
                     } else {
                         (if (sekutu) "🤝 " else "") +
                             "${kubu.nama}\n" +
+                            MesinPerang.formatAngka(p.kolam)
+                    }
+                } else if (i % 3 == 1) {
+                    val p = kubu.pasukanKuda
+                    if (p == null) {
+                        ""
+                    } else {
+                        (if (sekutu) "🤝 " else "") +
+                            "🐎 ${kubu.nama}\n" +
                             MesinPerang.formatAngka(p.kolam)
                     }
                 } else {
@@ -1068,7 +1226,8 @@ class BattleActivity : AndroidApplication() {
                             MesinPerang.formatAngka(k.hp) +
                             " • 👥 " +
                             MesinPerang.formatAngka(
-                                k.garnisun + k.tamuTotal()
+                                k.garnisun + k.garnisunKuda +
+                                    k.tamuTotal()
                             ) +
                             "\n🪙 " +
                             MesinPerang.formatAngka(kubu.emas)
@@ -1101,10 +1260,12 @@ class BattleActivity : AndroidApplication() {
         }
         menuIndeks = indeks
         menuIndeksPasukan = -1
+        menuPasukanKuda = false
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
@@ -1112,17 +1273,27 @@ class BattleActivity : AndroidApplication() {
     }
 
     /** Panel untuk pasukan lapangan yang diketuk
-     *  (v4.3): info + tombol RALLY untuk musuh. */
-    private fun bukaPanelPasukan(indeks: Int) {
+     *  (v4.3): info + tombol RALLY untuk musuh.
+     *  Kini membedakan infantri & berkuda (v5.5). */
+    private fun bukaPanelPasukan(
+        indeks: Int, kuda: Boolean = false
+    ) {
         if (sudahSelesai) return
         val target = game.sim.kubus.getOrNull(indeks) ?: return
-        if (target.pasukan == null) return
+        val p = if (kuda) {
+            target.pasukanKuda
+        } else {
+            target.pasukan
+        }
+        if (p == null) return
+        menuPasukanKuda = kuda
         menuIndeksPasukan = indeks
         menuIndeks = -1
         menuModeJumlah = 0
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
@@ -1132,6 +1303,7 @@ class BattleActivity : AndroidApplication() {
     private fun tutupPanel() {
         menuIndeks = -1
         menuIndeksPasukan = -1
+        menuPasukanKuda = false
         menuModeJumlah = 0
         panelKerajaan.visibility = View.GONE
     }
@@ -1186,7 +1358,13 @@ class BattleActivity : AndroidApplication() {
         }
         var info = "HP " +
             MesinPerang.formatAngka(k.hp) + " • 👥 " +
-            MesinPerang.formatAngka(k.garnisun + k.tamuTotal()) +
+            MesinPerang.formatAngka(
+                k.garnisun + k.garnisunKuda + k.tamuTotal()
+            ) +
+            "\n🗡️ " +
+            MesinPerang.formatAngka(k.garnisun) +
+            " • 🐎 " +
+            MesinPerang.formatAngka(k.garnisunKuda) +
             "\n🪙 " + MesinPerang.formatAngka(target.emas) +
             " • ⚔️ " +
             MesinPerang.formatAngka(sim.totalKekuatan(target))
@@ -1399,7 +1577,11 @@ class BattleActivity : AndroidApplication() {
     private fun segarkanPanelPasukan() {
         val sim = game.sim
         val target = sim.kubus.getOrNull(menuIndeksPasukan)
-        val p = target?.pasukan
+        val p = if (menuPasukanKuda) {
+            target?.pasukanKuda
+        } else {
+            target?.pasukan
+        }
         if (target == null || p == null || p.musnah) {
             tutupPanel()
             return
@@ -1407,7 +1589,11 @@ class BattleActivity : AndroidApplication() {
         val indeks = menuIndeksPasukan
         val pemain = sim.pemainKubu()
         aksiMenuD = aturTombolMenu(btnMenuD, null, null)
-        tvMenuJudul.text = "🚶 Pasukan ${target.nama}"
+        tvMenuJudul.text = if (menuPasukanKuda) {
+            "🐎 Kavaleri ${target.nama}"
+        } else {
+            "🚶 Pasukan ${target.nama}"
+        }
         tvMenuStatus.text = when {
             target.pemain -> "🔵 PASUKANMU"
             sim.beraliansi(pemain, target) ->
@@ -1422,6 +1608,7 @@ class BattleActivity : AndroidApplication() {
             " • 👥 " +
             MesinPerang.formatAngka(
                 target.kerajaan.garnisun +
+                    target.kerajaan.garnisunKuda +
                     target.kerajaan.tamuTotal()
             )
         val rKeSini = sim.rallyMenujuPasukan(target)
@@ -1441,7 +1628,7 @@ class BattleActivity : AndroidApplication() {
                 aksiMenuA = aturTombolMenu(
                     btnMenuA, "🏰 Masuk"
                 ) {
-                    if (!sim.perintahMasukPemain()) {
+                    if (!sim.perintahMasukSatuPasukan(p)) {
                         kabarToast("Pasukanmu tak bisa masuk")
                     }
                 }

@@ -130,6 +130,14 @@ object MesinPerang {
      *  latihan biasa — langsung jadi tanpa antre. */
     const val BIAYA_LATIH_INSTAN_PER_PRAJURIT = 3L
 
+    /** Biaya melatih satu prajurit BERKUDA (v5.5):
+     *  2 emas — kuda & perawatannya lebih mahal dari
+     *  infantri, imbalannya kecepatan 1,6× di peta. */
+    const val BIAYA_LATIH_KUDA_PER_PRAJURIT = 2L
+
+    /** Biaya latih instan berkuda: 3× biaya biasanya. */
+    const val BIAYA_LATIH_INSTAN_KUDA_PER_PRAJURIT = 6L
+
     /**
      * Satu UNIT latihan = 100 prajurit (seperti 1 lot =
      * 100 lembar di StockNext). Aturan pengguna: 1 unit
