@@ -42,6 +42,13 @@ Rise of Kingdoms. Simulasi murni Kotlin, render GPU dengan
   **konvoi ber-HP** yang bisa diserang musuh di jalan.
   HP kerajaan pulih perlahan selama tidak diserang.
   Layar pertempuran tampil **landscape**.
+- **✨ Animasi hidup & label lengkap (v4.4,
+  RISE-WARS-V4.4):** animasi menusuk untuk semua
+  prajurit + percikan benturan, goyangan langkah,
+  debu barisan, kastil bergetar saat diserang,
+  barisan rally menipis sesuai sisa kolam. Label
+  konvoi/rally diperbaiki: 12 slot konvoi + 2 rally,
+  berprioritas milik pemain.
 - **🚩 Rally & HP konvoi (v4.3, RISE-WARS-V4.3):**
   konvoi menampilkan HP-nya (label jumlah + bilah HP;
   kolam konvoi adalah HP-nya dan ia bisa diserang di

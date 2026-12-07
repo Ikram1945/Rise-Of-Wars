@@ -220,29 +220,31 @@ class RowGame : ApplicationAdapter() {
             val k = kubu.kerajaan
             hasil.add(proyeksi(k.x, k.y - 168f, v))
         }
-        // Label konvoi (maks 6) + label rally (v4.3),
-        // ditambahkan SETELAH 20 label kubu.
-        for (i in 0 until 6) {
-            val kv = sim.konvois.getOrNull(i)
+        // Label konvoi (maks 12, berprioritas) + label
+        // rally (maks 2) — ditambahkan SETELAH 20 label
+        // kubu. Daftarnya dari helper SimDunia yang sama
+        // dengan yang dipakai BattleActivity, supaya
+        // posisi & teks tidak pernah meleset (v4.4).
+        val konvoiLabel = sim.konvoiUntukLabel()
+        for (i in 0 until 12) {
+            val kv = konvoiLabel.getOrNull(i)
             if (kv != null) {
                 hasil.add(proyeksi(kv.x, kv.y - 56f, v))
             } else {
                 hasil.add(InfoLabel(0f, 0f, false))
             }
         }
-        val rallyLabel = sim.rallyMelibatkan(sim.pemainKubu())
-            ?: sim.rallies.firstOrNull()
-        if (rallyLabel != null) {
-            if (rallyLabel.meluncur) {
-                hasil.add(
-                    proyeksi(rallyLabel.x, rallyLabel.y - 178f, v)
-                )
+        val rallyLabels = sim.rallyUntukLabel()
+        for (i in 0 until 2) {
+            val rl = rallyLabels.getOrNull(i)
+            if (rl == null) {
+                hasil.add(InfoLabel(0f, 0f, false))
+            } else if (rl.meluncur) {
+                hasil.add(proyeksi(rl.x, rl.y - 178f, v))
             } else {
-                val kk = rallyLabel.pembentuk.kerajaan
+                val kk = rl.pembentuk.kerajaan
                 hasil.add(proyeksi(kk.x, kk.y - 214f, v))
             }
-        } else {
-            hasil.add(InfoLabel(0f, 0f, false))
         }
         return hasil
     }
@@ -323,13 +325,16 @@ class RowGame : ApplicationAdapter() {
         for (kv in sim.konvois) {
             if (!terlihat(kv.x, kv.y)) continue
             val warna = warnaKubu[kv.dari]!!
+            // Goyangan gerobak saat berjalan (v4.4).
+            val wy = kv.y +
+                sin(sim.tick * 0.4f + kv.x * 0.05f) * 1.5f
             renderer.color = warna
-            renderer.circle(kv.x - 16f, kv.y + 8f, 9f, 10)
-            renderer.circle(kv.x + 16f, kv.y + 8f, 9f, 10)
-            renderer.circle(kv.x, kv.y - 10f, 10f, 10)
+            renderer.circle(kv.x - 16f, wy + 8f, 9f, 10)
+            renderer.circle(kv.x + 16f, wy + 8f, 9f, 10)
+            renderer.circle(kv.x, wy - 10f, 10f, 10)
             if (kv.muatanEmas > 0L) {
                 renderer.color = Color.valueOf("#FFC93D")
-                renderer.rect(kv.x - 10f, kv.y - 4f, 20f, 14f)
+                renderer.rect(kv.x - 10f, wy - 4f, 20f, 14f)
             }
             // Bilah HP konvoi (v4.3): kolam konvoi
             // adalah HP-nya — tampilkan sisa kekuatannya.
@@ -337,14 +342,14 @@ class RowGame : ApplicationAdapter() {
                 val frac = kv.kolam.toFloat() /
                     kv.kolamAwal.toFloat()
                 renderer.color = Color.valueOf("#263238")
-                renderer.rect(kv.x - 20f, kv.y - 32f, 40f, 6f)
+                renderer.rect(kv.x - 20f, wy - 32f, 40f, 6f)
                 renderer.color = when {
                     frac > 0.5f -> Color.valueOf("#69F0AE")
                     frac > 0.25f -> Color.valueOf("#FFD740")
                     else -> Color.valueOf("#FF5252")
                 }
                 renderer.rect(
-                    kv.x - 20f, kv.y - 32f, 40f * frac, 6f
+                    kv.x - 20f, wy - 32f, 40f * frac, 6f
                 )
             }
         }
@@ -379,8 +384,11 @@ class RowGame : ApplicationAdapter() {
 
     private fun gambarKerajaan(kubu: SimDunia.Kubu) {
         val k = kubu.kerajaan
-        val x = k.x
-        val y = k.y
+        // Kastil yang sedang diserang bergetar kena
+        // hantaman (v4.4).
+        val goyang = if (k.diserang && !k.hancur) 1f else 0f
+        val x = k.x + sin(sim.tick * 1.7f) * 2.2f * goyang
+        val y = k.y + cos(sim.tick * 1.3f) * 1.6f * goyang
         val warna = warnaKubu[kubu]!!
         if (k.hancur) {
             // Reruntuhan abu-abu.
@@ -461,14 +469,26 @@ class RowGame : ApplicationAdapter() {
             if (pr.keadaan == SimDunia.HILANG) continue
             var wx = p.x + (-sinA) * pr.ox + cosA * pr.oy
             var wy = p.y + cosA * pr.ox + sinA * pr.oy
-            if (pr.keadaan == SimDunia.HIDUP && p.bertarung &&
-                pr.slot < 6
-            ) {
-                val tusuk = max(
-                    0f, sin(sim.tick * 0.55f + pr.fase)
-                ) * 5f
+            var percik = false
+            if (pr.keadaan == SimDunia.HIDUP && p.bertarung) {
+                // Animasi serang (v4.4): SEMUA prajurit
+                // menusuk bergantian (dulu hanya baris
+                // depan), baris depan paling jauh
+                // jangkauannya; puncak tusukan
+                // memercikkan cahaya benturan.
+                val gelombang =
+                    sin(sim.tick * 0.55f + pr.fase * 2.3f)
+                val amp = if (pr.slot < 6) 5.5f else 3.2f
+                val tusuk = max(0f, gelombang) * amp
                 wx += cosA * tusuk
                 wy += sinA * tusuk
+                percik = gelombang > 0.92f
+            } else if (pr.keadaan == SimDunia.HIDUP &&
+                p.bergerak
+            ) {
+                // Goyangan langkah saat berbaris (v4.4).
+                wy += sin(sim.tick * 0.45f + pr.fase * 2.1f) *
+                    1.8f
             }
             val u = 8f
             if (pr.keadaan == SimDunia.JATUH) {
@@ -495,6 +515,13 @@ class RowGame : ApplicationAdapter() {
                     u * 0.55f, 8
                 )
             }
+            if (percik) {
+                renderer.color = Color(1f, 1f, 1f, 0.85f)
+                renderer.circle(
+                    wx + cosA * u * 1.7f,
+                    wy + sinA * u * 1.7f, 2.6f, 6
+                )
+            }
             if (pr.kilat > 0) {
                 renderer.color = Color(1f, 1f, 1f, 0.55f)
                 renderer.circle(wx, wy, u * 1.25f, 10)
@@ -513,8 +540,11 @@ class RowGame : ApplicationAdapter() {
      */
     private fun gambarRally(r: SimDunia.Rally) {
         val warna = warnaKubu[r.pembentuk]!!
+        // Jumlah sosok sebanding sisa kolam: barisan
+        // rally yang tergerus pertempuran terlihat
+        // menipis (v4.4).
         val jumlah = (r.kolam / 2000L).toInt()
-            .coerceIn(28, 112)
+            .coerceIn(6, 112)
         val cosA = cos(r.arah)
         val sinA = sin(r.arah)
         val detail = kamera.zoom < 1.5f
@@ -530,6 +560,19 @@ class RowGame : ApplicationAdapter() {
             if (r.bergerak) {
                 wy += sin(sim.tick * 0.35f + i * 1.7f) * 1.6f
             }
+            // Animasi serang rally (v4.4): tiga baris
+            // terdepan menusuk bergantian + percikan.
+            var percik = false
+            if (r.bertarungSisa > 0 &&
+                baris >= barisTotal - 3
+            ) {
+                val gelombang =
+                    sin(sim.tick * 0.55f + i * 1.31f)
+                val tusuk = max(0f, gelombang) * 4.5f
+                wx += cosA * tusuk
+                wy += sinA * tusuk
+                percik = gelombang > 0.92f
+            }
             renderer.color = warna
             renderer.circle(wx, wy, 8f, 10)
             if (detail) {
@@ -537,6 +580,13 @@ class RowGame : ApplicationAdapter() {
                 renderer.circle(
                     wx + cosA * 8.2f, wy + sinA * 8.2f,
                     4.4f, 8
+                )
+            }
+            if (percik) {
+                renderer.color = Color(1f, 1f, 1f, 0.85f)
+                renderer.circle(
+                    wx + cosA * 13.6f, wy + sinA * 13.6f,
+                    2.6f, 6
                 )
             }
         }

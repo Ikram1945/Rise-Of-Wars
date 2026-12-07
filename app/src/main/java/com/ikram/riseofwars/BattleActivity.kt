@@ -255,10 +255,10 @@ class BattleActivity : AndroidApplication() {
                 labelViews.add(tv)
             }
         }
-        // Label tambahan (v4.3): 6 konvoi + 1 rally,
-        // urutannya sama dengan tambahan di
-        // RowGame.posisiLabel().
-        repeat(7) { j ->
+        // Label tambahan: 12 konvoi + 2 rally (v4.4,
+        // diperbanyak dari 6+1 di v4.3), urutannya sama
+        // dengan tambahan di RowGame.posisiLabel().
+        repeat(14) { j ->
             val tv = TextView(this)
             tv.setBackgroundResource(R.drawable.bg_label)
             tv.setTextColor(Color.parseColor("#FFFFFF"))
@@ -266,7 +266,11 @@ class BattleActivity : AndroidApplication() {
             tv.gravity = Gravity.CENTER
             tv.setPadding(10, 4, 10, 4)
             tv.visibility = View.GONE
-            tv.tag = if (j < 6) "konvoi:$j" else "rally"
+            tv.tag = if (j < 12) {
+                "konvoi:$j"
+            } else {
+                "rally:${j - 12}"
+            }
             lapisan.addView(
                 tv,
                 FrameLayout.LayoutParams(
@@ -362,11 +366,13 @@ class BattleActivity : AndroidApplication() {
                 }
                 tv.visibility = View.VISIBLE
                 if (i >= 20) {
-                    // Label konvoi & rally (v4.3).
-                    tv.text = if (i >= 26) {
-                        val r = sim.rallyMelibatkan(
-                            sim.pemainKubu()
-                        ) ?: sim.rallies.firstOrNull()
+                    // Label konvoi & rally: daftarnya dari
+                    // helper yang sama dengan penggambar,
+                    // jadi teks selalu menempel di unit
+                    // yang benar (v4.4).
+                    tv.text = if (i >= 32) {
+                        val r = sim.rallyUntukLabel()
+                            .getOrNull(i - 32)
                         if (r == null) {
                             ""
                         } else if (r.meluncur) {
@@ -381,7 +387,8 @@ class BattleActivity : AndroidApplication() {
                                 " dtk"
                         }
                     } else {
-                        val kv = sim.konvois.getOrNull(i - 20)
+                        val kv = sim.konvoiUntukLabel()
+                            .getOrNull(i - 20)
                         if (kv == null) {
                             ""
                         } else {

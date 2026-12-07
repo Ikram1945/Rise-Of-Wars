@@ -100,6 +100,17 @@ import kotlin.random.Random
  * prajurit seperti pasukan biasa, hanya jumlah
  * sosoknya berkali lipat (sampai 112, sebanding
  * kolam gabungan) + satu bendera lambang.
+ *
+ * ANIMASI & LABEL (RISE-WARS-V4.4): animasi serang
+ * untuk SEMUA prajurit (menusuk bergantian + percik
+ * benturan), goyangan langkah saat berbaris, debu
+ * langkah, kastil bergetar saat diserang, gerobak
+ * konvoi bergoyang, barisan rally menipis sesuai
+ * sisa kolam & ikut menusuk saat bertarung. Bug
+ * label konvoi/rally yang kadang hilang diperbaiki:
+ * slot label kini 12 konvoi + 2 rally, berprioritas
+ * (milik pemain & rally dulu), dari satu helper
+ * bersama penggambar & UI.
  */
 class SimDunia {
 
@@ -194,6 +205,9 @@ class SimDunia {
         var kaburSisa: Int = 0
         var musnah: Boolean = false
         var bertarung: Boolean = false
+
+        /** Bergerak tik ini (animasi baris & debu). */
+        var bergerak: Boolean = false
         val prajurit = mutableListOf<PrajuritKecil>()
     }
 
@@ -288,6 +302,10 @@ class SimDunia {
 
         /** Sedang bergerak tik ini (animasi barisan). */
         var bergerak: Boolean = false
+
+        /** Sisa tik status bertarung (animasi serang
+         *  barisan rally di penggambar). */
+        var bertarungSisa: Int = 0
         fun namaTarget(): String =
             targetKerajaan?.kubu?.nama
                 ?: (targetKubuPasukan?.nama ?: "?")
@@ -986,6 +1004,33 @@ class SimDunia {
             it.targetKubuPasukan === kubu
         }
 
+    /**
+     * Konvoi yang berhak tampil berlabel di peta
+     * (maks 12): milik/untuk pemain dan rombongan
+     * rally didahulukan — dulu hanya 6 slot tanpa
+     * prioritas, jadi sebagian konvoi tak berlabel
+     * (bug yang dilaporkan pengguna, v4.4).
+     */
+    fun konvoiUntukLabel(): List<UnitKonvoi> =
+        konvois.sortedByDescending {
+            (if (it.dari.pemain ||
+                it.tujuan.kubu.pemain
+            ) {
+                2
+            } else {
+                0
+            }) + (if (it.untukRally != null) 1 else 0)
+        }.take(12)
+
+    /** Rally yang berhak tampil berlabel (maks 2):
+     *  rally yang melibatkan pemain lebih dulu. */
+    fun rallyUntukLabel(): List<Rally> {
+        val milik = rallyMelibatkan(pemainKubu())
+        val lain = rallies.filter { it !== milik }
+        return listOfNotNull(milik) +
+            lain.take(if (milik != null) 1 else 2)
+    }
+
     internal fun bentukRally(
         pembentuk: Kubu,
         targetKerajaan: Kerajaan?,
@@ -1128,6 +1173,7 @@ class SimDunia {
     /** Gerak, hitung mundur & pembubaran rally, per tik. */
     private fun prosesRally() {
         for (r in rallies.toList()) {
+            if (r.bertarungSisa > 0) r.bertarungSisa--
             if (r.pembentuk.kerajaan.hancur) {
                 bubarRally(r, "gagal — kastil pembentuk runtuh")
                 continue
@@ -1171,6 +1217,7 @@ class SimDunia {
                     min(KECEPATAN_RALLY, jarak - jarakBerhenti)
                 r.y += dy / jarak *
                     min(KECEPATAN_RALLY, jarak - jarakBerhenti)
+                if (tick % 10L == 0L) tambahPartikel(r.x, r.y)
             }
             if (tk != null && jarak < JANGKAUAN_KERAJAAN) {
                 tk.diserang = true
@@ -1507,6 +1554,7 @@ class SimDunia {
         for (kubu in kubus) {
             val p = kubu.pasukan ?: continue
             if (p.musnah) continue
+            p.bergerak = false
             // Perintah BARIS MASUK (v4.2) mengalahkan
             // semua sasaran lain: lurus ke kerajaan kawan.
             val mm = p.mauMasuk
@@ -1625,6 +1673,9 @@ class SimDunia {
                 }
                 p.x = nx.coerceIn(80f, DUNIA - 80f)
                 p.y = ny.coerceIn(80f, DUNIA - 80f)
+                p.bergerak = true
+                // Debu langkah barisan yang bergerak.
+                if (tick % 12L == 0L) tambahPartikel(p.x, p.y)
             }
             // Pasukan kabur yang mencapai tepi peta = lolos.
             if (p.kabur && (p.x <= 90f || p.y <= 90f ||
@@ -1783,7 +1834,13 @@ class SimDunia {
             val lawanRally = penghadang.size +
                 (if (kastilKena) 1 else 0)
             if (lawanRally == 0) continue
+            r.bertarungSisa = 8
             for (a in penghadang) {
+                repeat(1) {
+                    tambahPartikel(
+                        (r.x + a.x) / 2f, (r.y + a.y) / 2f
+                    )
+                }
                 deltaPasukan[a] = (deltaPasukan[a] ?: 0L) +
                     MesinPerang.korban(
                         r.kolam, 1f, multAkhir, lawanRally,
