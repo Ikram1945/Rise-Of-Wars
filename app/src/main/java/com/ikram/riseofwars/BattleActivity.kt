@@ -1037,7 +1037,12 @@ class BattleActivity : AndroidApplication() {
         tvPasukan.text =
             "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}" +
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}"
-        tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan"
+        tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan" +
+            if (sim.masaPerangBerbahaya) {
+                " • ☠️ PERANG BERBAHAYA"
+            } else {
+                ""
+            }
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"
         val kerajaanPemain = sim.pemainKubu().kerajaan

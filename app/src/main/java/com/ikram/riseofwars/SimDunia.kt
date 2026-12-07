@@ -151,6 +151,19 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v5.7 (RISE-WARS-V5.7, fitur pengguna): EVENT
+ * MASA PERANG BERBAHAYA — pertempuran yang
+ * mencapai tik 30.000 (±16,5 menit) mengakhiri
+ * masa damai (peringatan di tik 27.000):
+ * PEMBERONTAKAN membubarkan SEMUA aliansi &
+ * mengusir kontingen tamu; sesudahnya bot
+ * bertarung jauh lebih agresif (keberanian
+ * berburu/mengepung x1,6, jangkauan berburu
+ * meluas, ambang mundur 25%->10%, ambang
+ * deploy x0,6, diplomasi mati) dan di Zaman
+ * Kacau naik lagi (x2,2 / 5% / x0,45). Bendera
+ * event tersimpan di baris PERANG.
+ *
  * v5.6.1 (RISE-WARS-V5.6.1, laporan pemain):
  * sosok KAVALERI diperkecil ~0,72x (semua
  * lingkaran & jarak gambar di RowGame) — dulu
@@ -384,6 +397,17 @@ class SimDunia {
          * tekanan penutup untuk kubu yang berlindung terus.
          */
         const val TIK_ZAMAN_KACAU = 45_000L
+
+        /**
+         * MASA PERANG BERBAHAYA (v5.7, fitur
+         * pengguna): pertempuran yang berjalan
+         * sampai tik ini mengakhiri MASA DAMAI —
+         * pemberontakan pecah (semua aliansi
+         * bubar) dan semua kerajaan bertarung
+         * jauh lebih agresif; di Zaman Kacau
+         * agresinya naik sekali lagi.
+         */
+        const val TIK_PERANG_BERBAHAYA = 30_000L
         const val LURUH_HP_KACAU = 120L
         const val TICK_DAMAGE = 6
         const val HIDUP = 0
@@ -750,6 +774,13 @@ class SimDunia {
 
     var tick: Long = 0L
         private set
+
+    /** Masa Perang Berbahaya sudah pecah? (v5.7) */
+    var masaPerangBerbahaya = false
+        private set
+
+    /** Peringatan pemberontakan sudah disiarkan? */
+    private var peringatanPerang = false
     private var totalAwalSemua: Long = 1L
     private var timerAkhir: Int = -1
     private var hasilMenang: Boolean = false
@@ -1221,6 +1252,7 @@ class SimDunia {
             terapkanDamage(terlibat)
             rekrutmen()
             luruhZamanKacau()
+            periksaPerangBerbahaya()
         }
         keputusanAI()
         for (kubu in kubus) {
@@ -1544,6 +1576,9 @@ class SimDunia {
         sb.append("TIK|").append(tick).append('\n')
         sb.append("TOTALAWAL|").append(totalAwalSemua)
             .append('\n')
+        sb.append("PERANG|")
+            .append(if (masaPerangBerbahaya) 1 else 0)
+            .append('\n')
         sb.append("PERISTIWA|").append(nomorPeristiwa)
             .append('|')
             .append(
@@ -1699,6 +1734,7 @@ class SimDunia {
         // Kumpulkan dulu, terapkan belakangan (rujukan
         // pasukan & rally butuh dua tahap).
         var tikBaru = 0L
+        var perangBaru = false
         var totalAwalBaru = totalAwalSemua
         val dataPasukan =
             mutableListOf<List<String>>()
@@ -1714,6 +1750,7 @@ class SimDunia {
                 val f = b.split("|")
                 when (f[0]) {
                     "TIK" -> tikBaru = f[1].toLong()
+                    "PERANG" -> perangBaru = f[1] == "1"
                     "TOTALAWAL" ->
                         totalAwalBaru = f[1].toLong()
                     "PERISTIWA" -> {
@@ -1767,6 +1804,8 @@ class SimDunia {
             return false
         }
         tick = tikBaru
+        masaPerangBerbahaya = perangBaru
+        peringatanPerang = perangBaru
         totalAwalSemua = totalAwalBaru
         relasiSekutu.clear()
         relasiSekutu.addAll(sekutuBaru)
@@ -3719,6 +3758,52 @@ class SimDunia {
         }
     }
 
+    /** Tingkat agresi dunia (v5.7): 0 = masa
+     *  damai, 1 = Masa Perang Berbahaya, 2 = Masa
+     *  Perang Berbahaya + Zaman Kacau. Semakin
+     *  lama perang berjalan, semakin buas semua
+     *  kerajaan bertarung. */
+    private fun levelAgresi(): Int = when {
+        !masaPerangBerbahaya -> 0
+        tick >= TIK_ZAMAN_KACAU -> 2
+        else -> 1
+    }
+
+    /** Event MASA PERANG BERBAHAYA (v5.7): dipanggil
+     *  berkala dari langkah inti; sekali pecah tidak
+     *  bisa kembali damai. Pemberontakannya: SEMUA
+     *  aliansi bubar dan kontingen tamu diusir dari
+     *  kerajaan tuan rumahnya — sesudah itu setiap
+     *  kerajaan berdiri sendiri & saling serang. */
+    private fun periksaPerangBerbahaya() {
+        if (masaPerangBerbahaya) return
+        if (!peringatanPerang &&
+            tick >= TIK_PERANG_BERBAHAYA - 3_000L
+        ) {
+            peringatanPerang = true
+            catatPeristiwa(
+                "⚠️ Tanda-tanda pemberontakan " +
+                    "menyebar ke semua kerajaan… masa " +
+                    "damai peta ini tidak akan lama lagi!"
+            )
+        }
+        if (tick < TIK_PERANG_BERBAHAYA) return
+        masaPerangBerbahaya = true
+        relasiSekutu.clear()
+        permintaanSekutu.clear()
+        for (kubu in kubus) {
+            if (kubu.kontingen != null) {
+                keluarDariKerajaanSekutu(kubu)
+            }
+        }
+        catatPeristiwa(
+            "☠️ MASA DAMAI BERAKHIR! Masa Perang " +
+                "Berbahaya dimulai — semua aliansi " +
+                "bubar, setiap kerajaan memberontak " +
+                "& menyerang tanpa ampun!"
+        )
+    }
+
     /** Peluruhan Zaman Kacau: HP kerajaan menyusut sendiri. */
     private fun luruhZamanKacau() {
         if (tick < TIK_ZAMAN_KACAU) return
@@ -4061,7 +4146,16 @@ class SimDunia {
                         GAYA_BERTAHAN -> 85_000L
                         else -> 55_000L
                     }
-                    if (k.garnisun >= ambangKeluar &&
+                    // Masa Perang Berbahaya (v5.7):
+                    // pasukan dikerahkan jauh lebih
+                    // awal — tak ada lagi menimbun.
+                    val ambangKeluarEfektif =
+                        (ambangKeluar * when (levelAgresi()) {
+                            0 -> 1.0
+                            1 -> 0.6
+                            else -> 0.45
+                        }).toLong()
+                    if (k.garnisun >= ambangKeluarEfektif &&
                         penyerangKerajaan.isEmpty()
                     ) {
                         keluarKerajaan(kubu)
@@ -4082,7 +4176,13 @@ class SimDunia {
                     GAYA_BERTAHAN -> 20_000L
                     else -> 12_000L
                 }
-                if (k.garnisunKuda >= ambangKuda &&
+                val ambangKudaEfektif =
+                    (ambangKuda * when (levelAgresi()) {
+                        0 -> 1.0
+                        1 -> 0.6
+                        else -> 0.45
+                    }).toLong()
+                if (k.garnisunKuda >= ambangKudaEfektif &&
                     penyerangKerajaan.isEmpty()
                 ) {
                     keluarKerajaanKuda(kubu)
@@ -4148,8 +4248,16 @@ class SimDunia {
             return
         }
         if (p.bertarung) return
-        // Lemah tanpa bertarung: pulang mengisi garnisun.
-        if (p.kolam < p.kolamDeploy * 0.25) {
+        // Lemah tanpa bertarung: pulang mengisi
+        // garnisun. Di Masa Perang Berbahaya pasukan
+        // pantang pulang: ambang mundurnya turun
+        // jauh (bertarung hampir sampai habis).
+        val batasMundur = when (levelAgresi()) {
+            0 -> 0.25
+            1 -> 0.10
+            else -> 0.05
+        }
+        if (p.kolam < p.kolamDeploy * batasMundur) {
             p.sasaranPasukan = null
             p.sasaranKerajaan = null
             p.targetX = k.x
@@ -4184,11 +4292,22 @@ class SimDunia {
             GAYA_LICIK -> 1800f
             else -> 1500f
         }
+        // Pengali Masa Perang Berbahaya (v5.7):
+        // keberanian, jangkauan berburu & keberanian
+        // mengepung semuanya naik berlipat.
+        val pengaliAgresi = when (levelAgresi()) {
+            0 -> 1.0
+            1 -> 1.6
+            else -> 2.2
+        }
+        val faktorBeraniTotal = faktorBerani * pengaliAgresi
+        val jangkauBerburuTotal =
+            (jangkauBerburu * pengaliAgresi).toFloat()
         val mangsa = musuhLapangan
             .filter {
-                it.kolam < p.kolam * faktorBerani &&
+                it.kolam < p.kolam * faktorBeraniTotal &&
                     hypot(it.x - p.x, it.y - p.y) <
-                    jangkauBerburu
+                    jangkauBerburuTotal
             }
             .minByOrNull { hypot(it.x - p.x, it.y - p.y) }
         if (mangsa != null) {
@@ -4204,6 +4323,7 @@ class SimDunia {
             GAYA_LICIK -> 0.7
             else -> 1.0
         }
+        val faktorKepungTotal = faktorKepung * pengaliAgresi
         val kerajaanMangsa = kubus
             .filter {
                 it !== kubu && !it.kerajaan.hancur &&
@@ -4212,7 +4332,7 @@ class SimDunia {
             .map { it.kerajaan }
             .filter {
                 poolPertahananTotal(it) <
-                    p.kolam * faktorKepung
+                    p.kolam * faktorKepungTotal
             }
             .minByOrNull {
                 poolPertahananTotal(it)
@@ -4246,6 +4366,10 @@ class SimDunia {
      * pasukannya kebetulan dekat.
      */
     private fun perilakuAliansi(kubu: Kubu, k: Kerajaan) {
+        // Masa Perang Berbahaya (v5.7): diplomasi
+        // mati — tak ada aliansi baru, tak ada
+        // bantuan sekutu; semua berdiri sendiri.
+        if (masaPerangBerbahaya) return
         if (daftarSekutu(kubu).size < MAKS_SEKUTU &&
             Random.nextFloat() < 0.03f
         ) {

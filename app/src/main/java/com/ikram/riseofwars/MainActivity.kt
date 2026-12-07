@@ -186,6 +186,16 @@ class MainActivity : AndroidApplication() {
                     "🐎). Bot juga menjarah dan berlatih, " +
                     "jadi jangan biarkan emasmu menganggur " +
                     "untuk dirampas.\n\n" +
+                    "☠️ MASA PERANG BERBAHAYA: bila " +
+                    "pertempuran berjalan terlalu lama " +
+                    "(±16,5 menit), MASA DAMAI BERAKHIR — " +
+                    "pemberontakan membubarkan SEMUA " +
+                    "aliansi dan setiap kerajaan menyerang " +
+                    "jauh lebih agresif: berani melawan " +
+                    "yang lebih kuat, jarang mundur, dan " +
+                    "cepat keluar mengepung. Di 🌪️ Zaman " +
+                    "Kacau sesudahnya, kebuasannya naik " +
+                    "sekali lagi. Bertahanlah.\n\n" +
                     "🏥 RUMAH SAKIT: korban bertarung di " +
                     "lapangan tidak mati — mereka masuk " +
                     "rumah sakit (menyerang kerajaan: separuh " +
