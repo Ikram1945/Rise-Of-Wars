@@ -151,6 +151,36 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.6 (RISE-WARS-V8.6, perintah pengguna:
+ * bot lebih pintar — strategi keuangan &
+ * baca situasi): (1) BELANJA SURPLUS:
+ * menggantikan belanja instan v5 (10 rb
+ * per ±40–100 dtk, Bertahan tak pernah):
+ * tiap gaya kini punya cadangan kas
+ * (Barbar 20 rb, Seimbang 35 rb, Licik
+ * 50 rb, Bertahan 80 rb); 60% emas di atas
+ * cadangan dibelikan pasukan instan
+ * (maks 60 rb infantri + 40 rb kavaleri
+ * per belanja; sepertiga anggaran ke
+ * kavaleri bila tertinggal) — uang tak
+ * lagi nganggur menumpuk. (2) Bot miskin
+ * (emas < 30 rb) lebih giat menambang:
+ * ambang garnisun 35 rb & jeda separuh.
+ * (3) Kavaleri kini ikut diperiksa kabur
+ * (dulu hanya infantri — kavaleri
+ * bertarung sampai musnah). (4) Kepungan
+ * yang jadi mustahil (pertahanan target
+ * melebihi kekuatan kita / target
+ * berperisai) DIBATALKAN — pasukan
+ * pulang, tak dibuang. (5) Pasukan bebas
+ * berangkat membela kastil sekutu yang
+ * diserang (≤3.000, ≥20 rb). (6) Berburu
+ * sadar dukungan: kekuatan mangsa
+ * dihitung + pasukan musuh di dekatnya +
+ * separuh pertahanan kastilnya bila ia
+ * di rumah — tak ada lagi serbuan bunuh
+ * diri ke pasukan "lemah" bergarnisun
+ * raksasa.
  * v8.5 (RISE-WARS-V8.5, laporan pengguna:
  * pasukan lenyap sesudah GABUNG RALLY &
  * muat ulang). Akar masalah (terbukti baca
@@ -5645,7 +5675,11 @@ class SimDunia {
         terlibat: Map<PasukanLapangan, List<Any>>
     ) {
         for (kubu in kubus) {
-            val p = kubu.pasukan ?: continue
+            // v8.6: SEMUA pasukan (infantri DAN
+            // kavaleri) — dulu hanya infantri
+            // yang diperiksa, kavaleri bertarung
+            // sampai musnah tanpa pernah mundur.
+            for (p in kubu.semuaPasukan()) {
             if (p.musnah || p.kubu.pemain || p.kabur) continue
             // Pasukan yang kerajaannya sudah hancur tidak kabur
             // ke kerajaan — mereka liar, bertarung sampai akhir.
@@ -5671,14 +5705,16 @@ class SimDunia {
                     "🏳️ ${kubu.nama} mundur ke kerajaannya!"
                 )
             }
+            }
         }
         for (kubu in kubus) {
-            val p = kubu.pasukan ?: continue
+            for (p in kubu.semuaPasukan()) {
             if (p.kabur && !p.musnah) {
                 if (--p.kaburSisa <= 0) {
                     p.kabur = false
                     p.punyaTarget = false
                 }
+            }
             }
         }
     }
@@ -5705,31 +5741,74 @@ class SimDunia {
             ) {
                 kubu.tikLatihInstanTerakhir = tick
             }
-            // Latih instan EKSPANSI bot (v5, perintah
-            // pengguna): bukan hanya darurat — bot yang
-            // kaya membelanjakan emasnya untuk pasukan
-            // instan demi ekspansi/penyerangan. Ambang
-            // & jeda menurut gaya main; Bertahan tidak
-            // melakukannya (instannya khusus darurat).
+            // Belanja SURPLUS instan (v8.6,
+            // perintah pengguna: "uang mereka
+            // nganggur"): menggantikan belanja
+            // ekspansi v5 yang hanya 10 rb
+            // prajurit per ±40–100 detik dan
+            // tak pernah dilakukan Bertahan —
+            // kas bot kaya menumpuk ratusan
+            // ribu. Kini tiap gaya punya
+            // CADANGAN kas; 60% emas DI ATAS
+            // cadangan dibelikan pasukan
+            // instan (sepertiga anggarannya ke
+            // kavaleri bila kavaleri
+            // tertinggal), jadi kekayaan
+            // berubah jadi kekuatan.
             if (!k.diserang &&
                 tick - kubu.tikLatihInstanTerakhir >
                 when (kubu.gayaMain) {
-                    GAYA_BARBAR -> 1_200L
-                    GAYA_LICIK -> 2_400L
-                    GAYA_SEIMBANG -> 3_000L
-                    else -> Long.MAX_VALUE / 2L
+                    GAYA_BARBAR -> 900L
+                    GAYA_LICIK -> 1_800L
+                    GAYA_SEIMBANG -> 1_500L
+                    else -> 2_700L
                 }
             ) {
-                val ambang = when (kubu.gayaMain) {
-                    GAYA_BARBAR -> 60_000L
-                    GAYA_LICIK -> 90_000L
-                    GAYA_SEIMBANG -> 120_000L
-                    else -> Long.MAX_VALUE
+                val cadanganKas = when (kubu.gayaMain) {
+                    GAYA_BARBAR -> 20_000L
+                    GAYA_LICIK -> 50_000L
+                    GAYA_SEIMBANG -> 35_000L
+                    else -> 80_000L
                 }
-                if (kubu.emas >= ambang &&
-                    latihInstan(kubu, 10_000L)
-                ) {
-                    kubu.tikLatihInstanTerakhir = tick
+                val surplus = kubu.emas - cadanganKas
+                if (surplus > 0L) {
+                    var anggaran = surplus * 6L / 10L
+                    val kekuatanInf = k.garnisun +
+                        (kubu.pasukan?.kolam ?: 0L)
+                    val totalKuda = k.garnisunKuda +
+                        (kubu.pasukanKuda?.kolam ?: 0L)
+                    if (totalKuda < kekuatanInf / 3L) {
+                        val jmlKuda = min(
+                            40_000L,
+                            anggaran / 3L /
+                                MesinPerang
+                                    .BIAYA_LATIH_INSTAN_KUDA_PER_PRAJURIT
+                        )
+                        if (jmlKuda >= 1_000L &&
+                            latihInstan(
+                                kubu, jmlKuda,
+                                berkuda = true
+                            )
+                        ) {
+                            anggaran -= jmlKuda *
+                                MesinPerang
+                                    .BIAYA_LATIH_INSTAN_KUDA_PER_PRAJURIT
+                            kubu.tikLatihInstanTerakhir =
+                                tick
+                        }
+                    }
+                    val jmlInf = min(
+                        60_000L,
+                        anggaran /
+                            MesinPerang
+                                .BIAYA_LATIH_INSTAN_PER_PRAJURIT
+                    )
+                    if (jmlInf >= 1_000L &&
+                        latihInstan(kubu, jmlInf)
+                    ) {
+                        kubu.tikLatihInstanTerakhir =
+                            tick
+                    }
                 }
             }
             // Rumah sakit bot (v5.4): sembuhkan yang
@@ -5790,13 +5869,24 @@ class SimDunia {
             // lemah, itupun jarang (20%) dan
             // berjedanya panjang (±2,6 menit):
             // bot berpikir dua kali dulu.
+            // Bot MISKIN (v8.6) lebih giat
+            // mencari sumber daya: ambang
+            // garnisun & jeda kirim tambang
+            // diturunkan untuknya — tambang
+            // adalah penghasilannya.
+            val botMiskin = kubu.emas < 30_000L
+            val jedaTambang =
+                if (botMiskin) 1_200L else 2_400L
+            val ambangTambang =
+                if (botMiskin) 35_000L else 45_000L
             if (k.diserang) {
                 for (rt in rombonganTambangSemua(kubu)) {
                     panggilPulangTambang(rt)
                 }
-            } else if (k.garnisun >= 45_000L &&
+            } else if (k.garnisun >= ambangTambang &&
                 rombonganTambangSemua(kubu).size < 2 &&
-                tick - kubu.tikTambangTerakhir > 2_400L
+                tick - kubu.tikTambangTerakhir >
+                jedaTambang
             ) {
                 val bebas = tambangs.filter { t ->
                     rombonganDiTambang(t) == 0
@@ -6018,6 +6108,31 @@ class SimDunia {
             return
         }
         if (p.bertarung) return
+        // BACA SITUASI (v8.6): batalkan
+        // kepungan yang sudah mustahil —
+        // pertahanan target kini MELEBIHI
+        // kekuatan kita (diperkuat selagi
+        // kita di jalan), atau target kini
+        // BERPERISAI (kastilnya habis
+        // teleport): pulang & selamatkan
+        // pasukan, jangan dibuang percuma.
+        val kepungIni = p.sasaranKerajaan
+        if (kepungIni != null &&
+            (perisaiAktif(kepungIni.kubu) ||
+                poolPertahananTotal(kepungIni) >
+                p.kolam)
+        ) {
+            p.sasaranKerajaan = null
+            p.targetX = k.x
+            p.targetY = k.y
+            p.punyaTarget = true
+            if (hypot(p.x - k.x, p.y - k.y) <
+                JARAK_MASUK
+            ) {
+                masukKerajaanPasukan(p)
+            }
+            return
+        }
         // Buru BARBAR (v7.2): hadiah emasnya
         // menggiurkan — kebanyakan bot menyikat
         // gerombolan terdekat yang masih sanggup
@@ -6058,6 +6173,37 @@ class SimDunia {
                 masukKerajaanPasukan(p)
             }
             return
+        }
+        // TOLONG SEKUTU (v8.6): kastil
+        // sekutu sedang diserang & pasukan
+        // kita cukup kuat & sedang bebas —
+        // berangkat membela; tiba di sana ia
+        // menetap sebagai kontingen lewat
+        // perilakuAliansi.
+        if (!p.sasaranHoly &&
+            p.sasaranPasukan == null &&
+            p.sasaranKerajaan == null &&
+            p.kolam >= 20_000L
+        ) {
+            val sekutuKena = daftarSekutu(kubu)
+                .filter { it.kerajaan.diserang }
+                .minByOrNull {
+                    hypot(
+                        it.kerajaan.x - p.x,
+                        it.kerajaan.y - p.y
+                    )
+                }
+            if (sekutuKena != null &&
+                hypot(
+                    sekutuKena.kerajaan.x - p.x,
+                    sekutuKena.kerajaan.y - p.y
+                ) < 3_000f
+            ) {
+                p.targetX = sekutuKena.kerajaan.x
+                p.targetY = sekutuKena.kerajaan.y
+                p.punyaTarget = true
+                return
+            }
         }
         // HOLY (v7.0): sesekali bot berangkat
         // merebut Holy bila sudah terbuka & bukan
@@ -6105,9 +6251,47 @@ class SimDunia {
         val jangkauBerburuTotal = jangkauBerburu
         val mangsa = musuhLapangan
             .filter {
-                it.kolam < p.kolam * faktorBeraniTotal &&
+                it.kolam < p.kolam * 2L &&
                     hypot(it.x - p.x, it.y - p.y) <
                     jangkauBerburuTotal
+            }
+            .filter { calon ->
+                // BACA SITUASI (v8.6): jangan
+                // nilai mangsa dari besarnya
+                // saja — hitung DUKUNGAN di
+                // sekitarnya: pasukan musuh
+                // lain di dekatnya, plus
+                // separuh pertahanan kastilnya
+                // bila ia berlindung di rumah.
+                // Dulu bot menyerbu pasukan
+                // "lebih lemah" yang berdiri di
+                // samping garnisun raksasanya —
+                // bunuh diri.
+                var dukungan = 0L
+                for (lain in musuhLapangan) {
+                    if (lain === calon) continue
+                    if (hypot(
+                            lain.x - calon.x,
+                            lain.y - calon.y
+                        ) < JARAK_TEMPUR * 1.5f
+                    ) {
+                        dukungan += lain.kolam
+                    }
+                }
+                if (hypot(
+                        calon.x -
+                            calon.kubu.kerajaan.x,
+                        calon.y -
+                            calon.kubu.kerajaan.y
+                    ) < JANGKAUAN_KERAJAAN
+                ) {
+                    dukungan +=
+                        poolPertahananTotal(
+                            calon.kubu.kerajaan
+                        ) / 2L
+                }
+                calon.kolam + dukungan <
+                    p.kolam * faktorBeraniTotal
             }
             .minByOrNull { hypot(it.x - p.x, it.y - p.y) }
         if (mangsa != null) {
