@@ -1542,6 +1542,79 @@ class BattleActivity : AndroidApplication() {
                 }
             }
         }
+        rapikanLabelBertumpuk()
+    }
+
+    /** Anti-tumpuk label (v8.1, koreksi
+     *  pengguna: label kerajaan BERTUMPUK tak
+     *  terbaca saat kerajaan berdekatan / zoom
+     *  jauh). Sesudah semua label ditempatkan,
+     *  label yang perseginya bertabrakan digeser
+     *  ke bawah label berprioritas lebih tinggi
+     *  (label pemain > kastil > lainnya).
+     *  Dihitung segar dari posisi asli tiap
+     *  penyegaran, jadi stabil (tidak merayap). */
+    private fun rapikanLabelBertumpuk() {
+        val sim = game.sim
+        val batasKubu = sim.kubus.size * 3
+        val indeksPemain = sim.pemainKubu().indeks
+        class Kotak(
+            val tv: TextView,
+            val x: Float,
+            var y: Float,
+            val w: Float,
+            val h: Float,
+            val prioritas: Int
+        )
+        val kotak = mutableListOf<Kotak>()
+        for (i in labelViews.indices) {
+            val tv = labelViews[i]
+            if (tv.visibility != View.VISIBLE) continue
+            if (tv.measuredWidth <= 0) continue
+            val prioritas = when {
+                i < batasKubu && i / 3 == indeksPemain -> 0
+                i < batasKubu && i % 3 == 2 -> 1
+                else -> 2
+            }
+            kotak.add(
+                Kotak(
+                    tv, tv.x, tv.y,
+                    tv.measuredWidth.toFloat(),
+                    tv.measuredHeight.toFloat(),
+                    prioritas
+                )
+            )
+        }
+        val urut = kotak.sortedWith(
+            compareBy({ it.prioritas }, { it.y })
+        )
+        val terpasang = mutableListOf<Kotak>()
+        val tinggiLayar =
+            (kotak.firstOrNull()?.tv?.parent as? View)
+                ?.height?.toFloat()
+                ?.takeIf { it > 0f } ?: Float.MAX_VALUE
+        for (k in urut) {
+            var geser = 0
+            while (geser < 5) {
+                val tabrak = terpasang.firstOrNull { t ->
+                    k.x < t.x + t.w + 3f &&
+                        k.x + k.w + 3f > t.x &&
+                        k.y < t.y + t.h + 3f &&
+                        k.y + k.h + 3f > t.y
+                } ?: break
+                val yBaru = tabrak.y + tabrak.h + 3f
+                if (yBaru + k.h > tinggiLayar) {
+                    k.y = tabrak.y - k.h - 3f
+                    break
+                }
+                k.y = yBaru
+                geser++
+            }
+            terpasang.add(k)
+        }
+        for (k in kotak) {
+            k.tv.y = k.y
+        }
     }
 
     private fun kabarToast(teks: String) {

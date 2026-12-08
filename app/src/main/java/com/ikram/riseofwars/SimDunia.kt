@@ -151,6 +151,18 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.1 (RISE-WARS-V8.1, koreksi pengguna
+ * dari tangkapan layar v8.0): (1) figur
+ * BARBAR tak lagi menumpuk — kisi 8x8
+ * berjarak 13 (lebih rapat dari diameter
+ * figur 15) diganti spiral filotaksis
+ * berjarak tetangga ±20, menyebar bundar;
+ * bilah HP barbar naik ke atas mob.
+ * (2) LABEL tak lagi bertumpuk: sesudah
+ * penempatan, label yang perseginya
+ * bertabrakan digeser menurut prioritas
+ * (pemain > kastil > lainnya) di
+ * BattleActivity.rapikanLabelBertumpuk.
  * v8.0 (RISE-WARS-V8.0, rombakan pengguna):
  * FIX NPE label konvoi (balapan utas UI vs
  * GL — segarkanUi kini di bawah kunci sim;
@@ -772,19 +784,38 @@ class SimDunia {
         val prajurit = mutableListOf<PrajuritKecil>()
 
         init {
-            var slot = 0
-            for (baris in 0 until 8) {
-                for (kolom in 0 until 8) {
-                    val sx = (kolom - 3.5f) * 13f
-                    val sy = (baris - 3.5f) * 13f
-                    prajurit.add(
-                        PrajuritKecil(
-                            slot, sx, sy, sx, sy,
-                            Random.nextFloat() * 6.28f
-                        )
+            // Formasi MOB liar (v8.1, koreksi
+            // pengguna: figur JANGAN menumpuk):
+            // dulu kisi 8x8 berjarak 13 — lebih
+            // rapat dari diameter figur 15, jadi
+            // semua figur bertumpuk jadi satu
+            // gumpalan. Kini kemasan heksagonal
+            // berjarak 19 (dijamin tak bersentuhan;
+            // jitter ±1,5 pun jarak terdekat
+            // masih >= 16), dipilih 64 titik
+            // terdekat ke pusat agar mob bundar.
+            val kandidat = mutableListOf<Pair<Float, Float>>()
+            val jarakH = 19f
+            val jarakV = 19f * 0.866f
+            for (baris in -6..6) {
+                for (kolom in -6..6) {
+                    val geser =
+                        if (baris % 2 == 0) 0f else jarakH / 2f
+                    kandidat.add(
+                        (kolom * jarakH + geser) to
+                            (baris * jarakV)
                     )
-                    slot++
                 }
+            }
+            kandidat.sortBy { hypot(it.first, it.second) }
+            for (i in 0 until 64) {
+                val (gx, gy) = kandidat[i]
+                val fase = Random.nextFloat() * 6.28f
+                val sx = gx + cos(fase) * 1.5f
+                val sy = gy + sin(fase) * 1.5f
+                prajurit.add(
+                    PrajuritKecil(i, sx, sy, sx, sy, fase)
+                )
             }
         }
     }

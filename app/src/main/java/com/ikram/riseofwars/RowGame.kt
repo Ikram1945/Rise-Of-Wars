@@ -293,7 +293,7 @@ class RowGame : ApplicationAdapter() {
         for (i in 0 until SimDunia.JUMLAH_BARBAR) {
             val b = sim.barbarans.getOrNull(i)
             if (b != null && !b.musnah) {
-                hasil.add(proyeksi(b.x, b.y - 110f, v))
+                hasil.add(proyeksi(b.x, b.y - 130f, v))
             } else {
                 hasil.add(InfoLabel(0f, 0f, false))
             }
@@ -575,10 +575,12 @@ class RowGame : ApplicationAdapter() {
                 4f, 7
             )
         }
+        // Bilah HP di atas mob (v8.1: mob kini
+        // menyebar radius ±83, bilah naik).
         renderer.color = Color.valueOf("#263238")
-        renderer.rect(b.x - 26f, b.y - 62f, 52f, 7f)
+        renderer.rect(b.x - 26f, b.y - 102f, 52f, 7f)
         renderer.color = Color.valueOf("#FF5252")
-        renderer.rect(b.x - 26f, b.y - 62f, 52f * frac, 7f)
+        renderer.rect(b.x - 26f, b.y - 102f, 52f * frac, 7f)
     }
 
     /** Bangunan suci HOLY (v7.0): menara emas di
