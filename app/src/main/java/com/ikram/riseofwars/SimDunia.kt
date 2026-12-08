@@ -151,6 +151,18 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.3 (RISE-WARS-V8.3, perintah pengguna):
+ * (1) KONVOI ANTI-SPAM — bot berjedah
+ * ±3 menit antar konvoi (JEDA_KONVOI_BOT)
+ * dan berbatas minimum (emas >= 20 rb,
+ * bantuan >= 20 rb); perilaku bot menaikkan
+ * kirimannya (emas 25 rb dari kas >= 120 rb
+ * ke sekutu yang tertinggal >= 30 rb;
+ * bantuan 30 rb dari garnisun >= 80 rb).
+ * Pemain tidak dibatasi. (2) TOMBOL BERANDA
+ * 🏠 di kiri bawah: kamera langsung kembali
+ * ke kerajaan pemain (RowGame.mintaFokus
+ * Pemain, diterapkan di utas GL).
  * v8.2 (RISE-WARS-V8.2, perintah pengguna:
  * "buat batasan agar tidak terjadi begini"):
  * BATAS KERAMAIAN tambang — maks 3 rombongan
@@ -564,6 +576,19 @@ class SimDunia {
          *  pun. */
         const val MAKS_ROMBONGAN_PER_TAMBANG = 3
 
+        /** Anti-spam KONVOI (v8.3, perintah
+         *  pengguna: konvoi bantuan terasa spam
+         *  — banyak tapi kecil-kecil). Bot kini
+         *  berjedah ±3 menit antar pengiriman
+         *  konvoi apa pun, dan ada BATAS MINIMUM
+         *  kiriman: emas >= 20 rb, pasukan
+         *  bantuan >= 20 rb. Lebih jarang,
+         *  sekali kirim besar. Pemain TIDAK
+         *  dibatasi (kiriman tangannya sengaja). */
+        const val JEDA_KONVOI_BOT = 5_400L
+        const val MIN_KIRIM_EMAS_BOT = 20_000L
+        const val MIN_KIRIM_BANTUAN_BOT = 20_000L
+
         /** Kerajaan pendiri klan: 10 teratas power. */
         const val JUMLAH_PENDIRI_KLAN = 10
 
@@ -948,6 +973,10 @@ class SimDunia {
 
         /** Tik terakhir kubu ini mengirim bantuan sekutu. */
         var tikBantuanTerakhir: Long = -100_000L
+
+        /** Tik pengiriman konvoi terakhir (jeda
+         *  anti-spam bot, v8.3). */
+        var tikKonvoiTerakhir: Long = -100_000L
 
         /** Kontingennku yang sedang menetap di kerajaan
          *  sekutu (null = tidak ada). */
@@ -3597,6 +3626,14 @@ class SimDunia {
         ) {
             return false
         }
+        // Anti-spam bot (v8.3): jeda + minimum.
+        if (!dari.pemain &&
+            (jumlah < MIN_KIRIM_EMAS_BOT ||
+                tick - dari.tikKonvoiTerakhir <
+                JEDA_KONVOI_BOT)
+        ) {
+            return false
+        }
         if (dari.emas < jumlah) return false
         val kDari = dari.kerajaan
         if (kDari.hancur ||
@@ -3607,6 +3644,7 @@ class SimDunia {
         val pengawal = min(PENGAWAL_KONVOI, kDari.garnisun)
         dari.emas -= jumlah
         kDari.garnisun -= pengawal
+        if (!dari.pemain) dari.tikKonvoiTerakhir = tick
         konvois.add(
             UnitKonvoi(
                 dari, ke.kerajaan, jumlah, pengawal,
@@ -3632,11 +3670,20 @@ class SimDunia {
         ) {
             return false
         }
+        // Anti-spam bot (v8.3): jeda + minimum.
+        if (!dari.pemain &&
+            (jumlah < MIN_KIRIM_BANTUAN_BOT ||
+                tick - dari.tikKonvoiTerakhir <
+                JEDA_KONVOI_BOT)
+        ) {
+            return false
+        }
         val kDari = dari.kerajaan
         if (kDari.hancur || kDari.garnisun < jumlah) {
             return false
         }
         kDari.garnisun -= jumlah
+        if (!dari.pemain) dari.tikKonvoiTerakhir = tick
         konvois.add(
             UnitKonvoi(
                 dari, ke.kerajaan, 0L, jumlah,
@@ -6117,22 +6164,29 @@ class SimDunia {
                 }
             }
         }
+        // Bantuan & emas sekutu (v8.3, anti-spam
+        // atas perintah pengguna): jumlahnya
+        // DIBESARKAN (bantuan 30 rb, emas 25 rb)
+        // dan dijaga jeda bersama ±3 menit +
+        // minimum di kirimEmas/kirimBantuan —
+        // dulu bantuan 10 rb & emas 5 rb tanpa
+        // jeda emas sama sekali memenuhi peta.
         val sekutuDiserang = daftarSekutu(kubu)
             .firstOrNull { it.kerajaan.diserang }
         if (sekutuDiserang != null &&
-            k.garnisun >= 40_000L &&
-            tick - kubu.tikBantuanTerakhir > 900L &&
-            kirimBantuan(kubu, sekutuDiserang, 10_000L)
+            k.garnisun >= 80_000L
         ) {
-            kubu.tikBantuanTerakhir = tick
+            kirimBantuan(kubu, sekutuDiserang, 30_000L)
         }
-        if (kubu.emas >= 40_000L &&
+        if (kubu.emas >= 120_000L &&
             Random.nextFloat() < 0.25f
         ) {
             val miskin = daftarSekutu(kubu)
                 .minByOrNull { it.emas }
-            if (miskin != null && miskin.emas < kubu.emas) {
-                kirimEmas(kubu, miskin, 5_000L)
+            if (miskin != null &&
+                miskin.emas <= kubu.emas - 30_000L
+            ) {
+                kirimEmas(kubu, miskin, 25_000L)
             }
         }
         // Pasukan mana pun yang kebetulan dekat

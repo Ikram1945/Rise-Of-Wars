@@ -190,7 +190,23 @@ class RowGame : ApplicationAdapter() {
         }
     }
 
+    /** Minta kamera kembali ke kerajaan pemain
+     *  (tombol 🏠, v8.3): ditandai dari utas UI,
+     *  diterapkan di utas GL di awal frame. */
+    @Volatile
+    var fokusPemainDiminta: Boolean = false
+
+    fun mintaFokusPemain() {
+        fokusPemainDiminta = true
+    }
+
     private fun gambarSatuFrame() {
+        if (fokusPemainDiminta) {
+            fokusPemainDiminta = false
+            val k = sim.pemainKubu().kerajaan
+            kamera.position.set(k.x, k.y, 0f)
+            kamera.update()
+        }
         akumulator += min(Gdx.graphics.deltaTime, 0.25f)
         val perTick = 1f / 30f
         var n = 0

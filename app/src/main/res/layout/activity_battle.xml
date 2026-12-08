@@ -1252,6 +1252,29 @@
         </ScrollView>
     </LinearLayout>
 
+    <!-- Tombol BERANDA (v8.3): kiri bawah,
+         sejajar mendatar — kolom kanan sudah
+         penuh. Kamera kembali ke kerajaan
+         pemain. -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnBeranda"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_tombol_apung"
+            android:backgroundTint="@null"
+            android:padding="0dp"
+            android:text="🏠"
+            android:textAllCaps="false"
+            android:textSize="17sp" />
+    </LinearLayout>
+
     <!-- Tombol ikon melayang, kanan bawah -->
     <LinearLayout
         android:layout_width="wrap_content"

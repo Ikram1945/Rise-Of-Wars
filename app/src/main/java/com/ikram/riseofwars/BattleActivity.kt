@@ -419,6 +419,10 @@ class BattleActivity : AndroidApplication() {
             .setOnClickListener {
                 panelPeringkat.visibility = View.GONE
             }
+        findViewById<Button>(R.id.btnBeranda)
+            .setOnClickListener {
+                game.mintaFokusPemain()
+            }
         findViewById<Button>(R.id.btnMisi)
             .setOnClickListener { bukaPanelMisi() }
         findViewById<Button>(R.id.btnMisiTutup)
