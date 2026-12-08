@@ -151,6 +151,19 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v7.1 (RISE-WARS-V7.1, perbaikan pengguna):
+ * perebutan tambang terlalu parah & spam
+ * pengiriman bot — tambang diperbanyak
+ * 25 -> 48 (kisi 7x7, sel tengah kosong
+ * untuk Holy); maks rombongan per kerajaan
+ * 5 -> 3; AI tambang bot diperketat: jeda
+ * ±80 detik, maks 2 rombongan bot di luar,
+ * target hanya tambang benar-benar bebas
+ * (tak ada penguasa & tak ada yang menuju),
+ * rebut tambang berkuasa hanya bila
+ * penguasanya jauh lebih lemah + peluang
+ * 20% + jeda ±2,6 menit; rombongan musnah
+ * memberi jeda trauma bagi pemiliknya.
  * v7.0 (RISE-WARS-V7.0, rombakan pengguna):
  * event pengkhianatan DIHAPUS — Masa Perang
  * Berbahaya & Zaman Kacau hilang, klan tidak
@@ -443,8 +456,10 @@ class SimDunia {
         const val TIK_PERISAI = 18_200L
 
         /** Maks rombongan tambang per kerajaan
-         *  (v7.0: naik dari 1 menjadi 5). */
-        const val MAKS_ROMBONGAN_TAMBANG = 5
+         *  (v7.0: 1 -> 5; v7.1: turun menjadi 3
+         *  atas perintah pengguna — perebutan
+         *  tambang terlalu parah). */
+        const val MAKS_ROMBONGAN_TAMBANG = 3
 
         /** Kerajaan pendiri klan: 10 teratas power. */
         const val JUMLAH_PENDIRI_KLAN = 10
@@ -826,33 +841,39 @@ class SimDunia {
     val tambangs: List<Tambang> = buatTambang()
 
     private fun buatTambang(): List<Tambang> {
+        // v7.1: tambang diperbanyak 25 -> 48
+        // (kisi 7x7; sel paling tengah SENGAJA
+        // kosong — di sanalah Holy berdiri).
         val rng = Random(555777L)
-        val lebar = DUNIA / 5f
+        val lebar = DUNIA / 7f
         val lajuList = listOf(
             0.20f, 0.20f, 0.20f, 0.20f,
-            0.10f, 0.10f, 0.10f, 0.10f, 0.10f,
-            0.10f, 0.10f, 0.10f, 0.10f, 0.10f,
-            0.05f, 0.05f, 0.05f, 0.05f, 0.05f,
-            0.05f, 0.05f, 0.05f, 0.05f, 0.05f,
-            0.05f
+            0.20f, 0.20f, 0.20f, 0.20f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f
         ).shuffled(rng)
         val hasil = mutableListOf<Tambang>()
         val namaTerpakai = mutableMapOf<String, Int>()
         var idx = 0
-        for (r in 0 until 5) {
-            for (c in 0 until 5) {
+        for (r in 0 until 7) {
+            for (c in 0 until 7) {
+                // Sel tengah = lokasi Holy (v7.1).
+                if (r == 3 && c == 3) continue
                 val x = ((c + 0.5f) * lebar +
-                    (rng.nextFloat() - 0.5f) * 900f)
+                    (rng.nextFloat() - 0.5f) * 600f)
                     .coerceIn(300f, DUNIA - 300f)
                 val y = ((r + 0.5f) * lebar +
-                    (rng.nextFloat() - 0.5f) * 900f)
+                    (rng.nextFloat() - 0.5f) * 600f)
                     .coerceIn(300f, DUNIA - 300f)
-                val diTengah =
-                    x in (DUNIA / 3f)..(DUNIA * 2f / 3f) &&
-                        y in (DUNIA / 3f)..(DUNIA * 2f / 3f)
-                var nama = if (diTengah) {
-                    "Tambang Agung"
-                } else {
+                var nama = run {
                     val ns = when {
                         y < DUNIA / 3f -> "Utara"
                         y > DUNIA * 2f / 3f -> "Selatan"
@@ -872,13 +893,7 @@ class SimDunia {
                 val ke = (namaTerpakai[nama] ?: 0) + 1
                 namaTerpakai[nama] = ke
                 if (ke > 1) nama = "$nama $ke"
-                val laju = if (
-                    nama.startsWith("Tambang Agung")
-                ) {
-                    0.20f
-                } else {
-                    lajuList[idx]
-                }
+                val laju = lajuList[idx]
                 hasil.add(Tambang(x, y, laju, nama))
                 idx++
             }
@@ -2282,8 +2297,9 @@ class SimDunia {
         if (rombonganTambangSemua(pemain).size >=
             MAKS_ROMBONGAN_TAMBANG
         ) {
-            return "Rombongan tambangmu sudah 5 " +
-                "(maks 5 rombongan)"
+            return "Rombongan tambangmu sudah " +
+                "$MAKS_ROMBONGAN_TAMBANG (maks " +
+                "$MAKS_ROMBONGAN_TAMBANG rombongan)"
         }
         if (pasukanTambangs.any {
                 it.pemilik === pemain && it.tambang === t &&
@@ -4410,6 +4426,12 @@ class SimDunia {
             pt.kolam = max(0L, pt.kolam - d)
             if (pt.kolam == 0L) {
                 pt.musnah = true
+                // Jeda trauma (v7.1): pemilik
+                // rombongan yang musnah tidak
+                // langsung mengirim gantinya —
+                // pengiriman bot diatur dari
+                // tikTambangTerakhir ini.
+                pt.pemilik.tikTambangTerakhir = tick
                 val rampasan = pt.sakuBulat()
                 val penyerang =
                     penyerangTambang[pt].orEmpty()
@@ -4855,34 +4877,71 @@ class SimDunia {
             ) {
                 upgradeBrankas(kubu)
             }
-            // Tambang bot (v4.8): panggil pulang
-            // rombongannya bila kerajaannya diserang;
-            // kirim rombongan baru ke tambang terdekat
-            // bila garnisun berlebih (jeda ±30 detik).
+            // Tambang bot (v4.8; dirombak v7.1
+            // ANTI-SPAM atas keluhan pengguna):
+            // panggil pulang rombongannya bila
+            // kerajaannya diserang. Pengiriman baru
+            // kini KETAT: jeda ±80 detik, bot paling
+            // banyak 2 rombongan di luar, dan target
+            // utamanya hanya tambang yang BENAR-
+            // BENAR bebas — tak ada penguasa & tak
+            // ada rombongan musuh yang sedang menuju
+            // ke sana. Merebut tambang yang dikuasai
+            // hanya bila penguasanya jauh lebih
+            // lemah, itupun jarang (20%) dan
+            // berjedanya panjang (±2,6 menit):
+            // bot berpikir dua kali dulu.
             if (k.diserang) {
                 for (rt in rombonganTambangSemua(kubu)) {
                     panggilPulangTambang(rt)
                 }
             } else if (k.garnisun >= 45_000L &&
-                tick - kubu.tikTambangTerakhir > 900L
+                rombonganTambangSemua(kubu).size < 2 &&
+                tick - kubu.tikTambangTerakhir > 2_400L
             ) {
-                // Bot memilih tambang BEBAS terdekat
-                // dulu (v5.8); tambang yang sedang
-                // dikuasai rombongan lain hanya jadi
-                // pilihan terakhir (merebutnya lewat
-                // pertempuran di dalam tambang).
-                val terdekat =
-                    tambangs.filter { t ->
-                        penguasaTambang(t) == null ||
-                            penguasaTambang(t)?.pemilik ===
-                            kubu
-                    }.minByOrNull {
-                        hypot(it.x - k.x, it.y - k.y)
-                    } ?: tambangs.minByOrNull {
-                        hypot(it.x - k.x, it.y - k.y)
-                    }
+                val bebas = tambangs.filter { t ->
+                    penguasaTambang(t) == null &&
+                        pasukanTambangs.none {
+                            !it.musnah &&
+                                it.tambang === t &&
+                                it.status == TAMBANG_JALAN &&
+                                it.pemilik !== kubu
+                        }
+                }
+                val terdekat = bebas.minByOrNull {
+                    hypot(it.x - k.x, it.y - k.y)
+                }
                 if (terdekat != null) {
                     kirimTambang(kubu, terdekat, 20_000L)
+                } else if (
+                    tick - kubu.tikTambangTerakhir >
+                        4_800L &&
+                    Random.nextFloat() < 0.20f
+                ) {
+                    val sasaran = tambangs
+                        .mapNotNull { t ->
+                            val penguasa =
+                                penguasaTambang(t)
+                            if (penguasa != null &&
+                                penguasa.pemilik !== kubu &&
+                                !beraliansi(
+                                    kubu, penguasa.pemilik
+                                ) &&
+                                penguasa.kolam <= 12_000L
+                            ) {
+                                t
+                            } else {
+                                null
+                            }
+                        }
+                        .minByOrNull {
+                            hypot(it.x - k.x, it.y - k.y)
+                        }
+                    if (sasaran != null) {
+                        kirimTambang(
+                            kubu, sasaran, 20_000L
+                        )
+                    }
                 }
             }
             // Ekonomi bot (v3): latih pasukan bila antrean

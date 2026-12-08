@@ -229,8 +229,9 @@ class MainActivity : AndroidApplication() {
                     "⛏️ TAMBANG: ketuk tambang di peta untuk " +
                     "mengirim rombongan penambang dari " +
                     "garnisunmu — satu kerajaan boleh " +
-                    "menambang di sampai 5 tempat " +
-                    "sekaligus (satu tambang tetap hanya " +
+                    "menambang di sampai 3 tempat " +
+                    "sekaligus, dan ada 48 tambang " +
+                    "tersebar di peta (satu tambang tetap hanya " +
                     "untuk SATU rombongan; rombongan lain " +
                     "yang datang akan BERTARUNG di " +
                     "dalamnya, yang menang yang " +
