@@ -2551,16 +2551,38 @@ class BattleActivity : AndroidApplication() {
         val sim = game.sim
         val garnisun = sim.pemainKubu().kerajaan.garnisun
         barisJumlah.visibility = View.GONE
-        barisSeekRally.visibility = View.VISIBLE
         val maksRb = (garnisun / 1_000L).toInt()
             .coerceAtLeast(0)
-        sbRallyJumlah.max = maksRb
-        val awal = min(25, maksRb)
-        sbRallyJumlah.progress = awal
-        seekRallyJumlah = awal * 1_000L
-        tvRallyJumlah.text = "🚩 " +
-            MesinPerang.formatAngka(seekRallyJumlah) +
-            " prajurit dari garnisunmu"
+        if (barisSeekRally.visibility != View.VISIBLE) {
+            // FIX v8.5: siapkan seekbar HANYA saat
+            // barisnya baru tampil. Dulu fungsi ini
+            // me-reset progress ke 25 rb pada
+            // SETIAP penyegaran panel (±2x/detik)
+            // — geseran pemain dilawan terus &
+            // jumlah yang terkirim tak terduga.
+            barisSeekRally.visibility = View.VISIBLE
+            sbRallyJumlah.max = maksRb
+            val awal = min(25, maksRb)
+            sbRallyJumlah.progress = awal
+            seekRallyJumlah = awal * 1_000L
+            tvRallyJumlah.text = "🚩 " +
+                MesinPerang.formatAngka(
+                    seekRallyJumlah
+                ) + " prajurit dari garnisunmu"
+        } else if (sbRallyJumlah.max != maksRb) {
+            // Garnisun berubah selagi baris tampil:
+            // sesuaikan batas & jepit nilai, JANGAN
+            // reset geseran pemain.
+            sbRallyJumlah.max = maksRb
+            if (seekRallyJumlah > garnisun) {
+                sbRallyJumlah.progress = maksRb
+                seekRallyJumlah = maksRb * 1_000L
+                tvRallyJumlah.text = "🚩 " +
+                    MesinPerang.formatAngka(
+                        seekRallyJumlah
+                    ) + " prajurit dari garnisunmu"
+            }
+        }
     }
 
     /** Sembunyikan baris seekbar rally. */

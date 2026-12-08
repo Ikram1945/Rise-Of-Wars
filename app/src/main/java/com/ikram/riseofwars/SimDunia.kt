@@ -151,6 +151,29 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.5 (RISE-WARS-V8.5, laporan pengguna:
+ * pasukan lenyap sesudah GABUNG RALLY &
+ * muat ulang). Akar masalah (terbukti baca
+ * kode + uji rig): simpan/muat SEHAT — yang
+ * bocor adalah rombongan sumbangan rally:
+ * konvoi sumbangan bergerak 2,2/tik
+ * sementara pembentukan rally hanya 1.818
+ * tik, jadi sumbangan dari kastil jauh
+ * HAMPIR SELALU tiba sesudah rally
+ * berangkat — dan kode lama MENYERAHKAN
+ * pasukan itu ke garnisun pembentuk
+ * (lenyap dari total penyumbang). Rally
+ * yang hancur di pertempuran juga dibuang
+ * tanpa memulangkan rombongan di jalan.
+ * Perbaikan: (1) rombongan sumbangan yang
+ * terlambat/rally-nya bubar kini PULANG ke
+ * kastil pengirim & catatan sumbangannya
+ * dicabut; (2) rally hancur memulangkan
+ * rombongan di jalan; (3) pemainGabungRally
+ * disinkronkan ke kunci sim (dulu dipanggil
+ * benang UI tanpa kunci); (4) seekbar
+ * gabung rally tidak lagi di-reset paksa
+ * tiap penyegaran panel (BattleActivity).
  * v8.4 (RISE-WARS-V8.4, koreksi pengguna
  * dari tangkapan layar): (1) panel melayang
  * kiri bawah (kerajaan/pasukan/latih/
@@ -4118,12 +4141,18 @@ class SimDunia {
 
     /** Pemain gabung rally yang sedang dibentuk sekutu;
      *  null = berhasil. */
-    fun pemainGabungRally(r: Rally, jumlah: Long): String? {
+    fun pemainGabungRally(
+        r: Rally, jumlah: Long
+    ): String? = synchronized(kunci) {
+        // Disinkronkan (v8.5): dipanggil dari
+        // benang UI sementara langkah() berjalan
+        // di benang GL — tanpa kunci, daftar
+        // konvoi & peta kontribusi bisa rusak.
         val pemain = pemainKubu()
         if (pemain.kerajaan.garnisun < jumlah) {
             return "Garnisunmu tak cukup"
         }
-        return if (gabungRally(pemain, r, jumlah)) {
+        if (gabungRally(pemain, r, jumlah)) {
             null
         } else {
             "Tidak bisa gabung rally itu"
@@ -4324,6 +4353,39 @@ class SimDunia {
             val jarak = hypot(dx, dy)
             if (jarak < JARAK_SAMPAI_KONVOI) {
                 val r = kv.untukRally
+                if (r != null &&
+                    !(rallies.contains(r) &&
+                        !r.meluncur)
+                ) {
+                    // FIX v8.5 (laporan pengguna:
+                    // pasukan lenyap sesudah gabung
+                    // rally): rally SUDAH berangkat
+                    // atau sudah bubar sebelum
+                    // rombongan sumbangan tiba —
+                    // dulu pasukan itu DIBERIKAN ke
+                    // garnisun pembentuk. Kini
+                    // rombongan PULANG ke kastil
+                    // pengirim & catatan
+                    // sumbangannya dicabut (ia tak
+                    // pernah masuk kolam rally).
+                    if (rallies.contains(r)) {
+                        r.kontribusi.remove(kv.dari)
+                    }
+                    kv.untukRally = null
+                    kv.tujuan = kv.dari.kerajaan
+                    if (kv.dari.pemain ||
+                        r.pembentuk.pemain
+                    ) {
+                        catatPeristiwa(
+                            "🚩 Rombongan " +
+                                kv.dari.nama +
+                                " terlambat — rally " +
+                                "sudah berangkat; " +
+                                "pasukannya pulang"
+                        )
+                    }
+                    continue
+                }
                 if (r != null && rallies.contains(r) &&
                     !r.meluncur
                 ) {
@@ -5007,7 +5069,7 @@ class SimDunia {
         // serta berduel dengan pasukan musuh mana pun
         // yang menghadangnya di jalan.
         val deltaRally = mutableMapOf<Rally, Long>()
-        for (r in rallies) {
+        for (r in rallies.toList()) {
             if (!r.meluncur || r.kolam <= 0L) continue
             val penghadang = kubus
                 .filter {
@@ -5312,6 +5374,18 @@ class SimDunia {
             )
             r.kolam = max(0L, r.kolam - d)
             if (r.kolam == 0L && rallies.contains(r)) {
+                // FIX v8.5: rombongan sumbangan yang
+                // masih di jalan PUTAR PULANG (dulu
+                // rally dibuang begitu saja &
+                // rombongan itu berakhir jadi
+                // garnisun pembentuk — pasukan
+                // penyumbang lenyap dari totalnya).
+                for (kv in konvois.toList()) {
+                    if (kv.untukRally === r) {
+                        kv.untukRally = null
+                        kv.tujuan = kv.dari.kerajaan
+                    }
+                }
                 rallies.remove(r)
                 catatPeristiwa(
                     "💥 Rally ${r.pembentuk.nama} ke " +
