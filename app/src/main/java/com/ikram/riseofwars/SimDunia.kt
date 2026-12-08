@@ -151,6 +151,26 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v6.0 (RISE-WARS-V6.0, rombakan pengguna):
+ * SISTEM KLAN menggantikan aliansi berpasangan
+ * (maks 3) — POWER = total attack pasukan
+ * (infantri x10, kavaleri x5) tampil di
+ * LEADERBOARD baru; di menit ke-10 (tik
+ * 18.200) 10 kerajaan ber-POWER tertinggi
+ * mendirikan KLAN (nama "Klan <kata terakhir
+ * nama pendiri>") dan mengundang kerajaan di
+ * bawahnya (maks 10 anggota per klan); di
+ * luar 10 besar hanya bisa bergabung bila
+ * DIUNDANG (pemain menjawab lewat bar
+ * undangan / menu Klan; bot menimbang menurut
+ * gaya & power klan). Sesama klan = sekutu
+ * untuk semua sistem lama (konvoi, tamu,
+ * rally, tambang). Masa Perang Berbahaya
+ * membubarkan semua klan. Gabung rally kini
+ * memakai SEEKBAR jumlah bebas, dan rally
+ * yang dibentuk sekutu memunculkan bar kabar
+ * dengan tombol ikut.
+ *
  * v5.8 (RISE-WARS-V5.8, perintah pengguna):
  * PETA RAKSASA — dunia 5.200 -> 12.000 dan
  * kerajaan 16 -> 50 (pemain + 49 bot), benteng
@@ -366,8 +386,15 @@ class SimDunia {
         /** HP kerajaan pulih per tik damage bila aman. */
         const val REGEN_HP_TICK = 60L
 
-        /** Maksimum sekutu per kubu. */
-        const val MAKS_SEKUTU = 3
+        /** ERA KLAN (v6.0): klan dibentuk di
+         *  menit ke-10 permainan (±18.200 tik). */
+        const val TIK_ERA_KLAN = 18_200L
+
+        /** Kerajaan pendiri klan: 10 teratas power. */
+        const val JUMLAH_PENDIRI_KLAN = 10
+
+        /** Maksimum kerajaan per klan (v6.0). */
+        const val MAKS_ANGGOTA_KLAN = 10
 
         /** Kecepatan unit konvoi (unit dunia per tik). */
         const val KECEPATAN_KONVOI = 2.2f
@@ -631,6 +658,10 @@ class SimDunia {
          *  barisan rally di penggambar). */
         var bertarungSisa: Int = 0
 
+        /** ID urut rally (v6.0, untuk bar kabar
+         *  rally sekutu di layar pemain). */
+        var id: Int = 0
+
         /** Jumlah sosok formasi tampil (12 per baris,
          *  jarak 22 — diselaraskan penggambar). */
         fun jumlahSosok(): Int =
@@ -692,6 +723,14 @@ class SimDunia {
 
         /** Tik terakhir kubu ini membentuk rally. */
         var tikRallyTerakhir: Long = -100_000L
+
+        /** ID klan (v6.0): 0 = tidak berklan;
+         *  selain itu = indeks pendiri + 1. */
+        var klanId: Int = 0
+
+        /** Tik terakhir pemimpin klan ini mengirim
+         *  undangan (jeda undangan bot). */
+        var tikUndangKlanTerakhir: Long = -100_000L
 
         /** Tik terakhir kubu ini membeli latih instan
          *  darurat (v4.6). */
@@ -1346,6 +1385,7 @@ class SimDunia {
             terapkanDamage(terlibat)
             rekrutmen()
             luruhZamanKacau()
+            periksaEraKlan()
             periksaPerangBerbahaya()
         }
         keputusanAI()
@@ -1673,6 +1713,15 @@ class SimDunia {
         sb.append("PERANG|")
             .append(if (masaPerangBerbahaya) 1 else 0)
             .append('\n')
+        sb.append("KLANERA|")
+            .append(if (eraKlanDimulai) 1 else 0)
+            .append('\n')
+        for ((idKlan, nama) in namaKlan) {
+            sb.append("KLAN|").append(idKlan)
+                .append('|')
+                .append(nama.replace("|", "/"))
+                .append('\n')
+        }
         sb.append("PERISTIWA|").append(nomorPeristiwa)
             .append('|')
             .append(
@@ -1692,6 +1741,7 @@ class SimDunia {
                 .append(kubu.tikTambangTerakhir)
                 .append('|').append(kubu.pasukanSakit)
                 .append('|').append(kubu.pasukanSakitKuda)
+                .append('|').append(kubu.klanId)
                 .append('\n')
             val k = kubu.kerajaan
             sb.append("KERAJAAN|").append(kubu.indeks)
@@ -1754,12 +1804,6 @@ class SimDunia {
                     )
                     .append('\n')
             }
-        }
-        for (kunci in relasiSekutu) {
-            sb.append("SEKUTU|").append(kunci).append('\n')
-        }
-        for (kode in permintaanSekutu) {
-            sb.append("MINTA|").append(kode).append('\n')
         }
         for ((i, r) in rallies.withIndex()) {
             sb.append("RALLY|").append(i)
@@ -1829,6 +1873,8 @@ class SimDunia {
         // pasukan & rally butuh dua tahap).
         var tikBaru = 0L
         var perangBaru = false
+        var eraKlanBaru = false
+        val namaKlanBaru = mutableMapOf<Int, String>()
         var totalAwalBaru = totalAwalSemua
         val dataPasukan =
             mutableListOf<List<String>>()
@@ -1836,8 +1882,6 @@ class SimDunia {
         val dataKonvoi = mutableListOf<List<String>>()
         val dataTambang = mutableListOf<List<String>>()
         val dataTamu = mutableListOf<List<String>>()
-        val sekutuBaru = mutableSetOf<Int>()
-        val mintaBaru = mutableSetOf<Int>()
         try {
             for (b in baris.drop(1)) {
                 if (b.isBlank()) continue
@@ -1845,6 +1889,9 @@ class SimDunia {
                 when (f[0]) {
                     "TIK" -> tikBaru = f[1].toLong()
                     "PERANG" -> perangBaru = f[1] == "1"
+                    "KLANERA" -> eraKlanBaru = f[1] == "1"
+                    "KLAN" -> namaKlanBaru[f[1].toInt()] =
+                        f.getOrNull(2) ?: "" 
                     "TOTALAWAL" ->
                         totalAwalBaru = f[1].toLong()
                     "PERISTIWA" -> {
@@ -1865,6 +1912,8 @@ class SimDunia {
                             f.getOrNull(8)?.toLong() ?: 0L
                         kubu.pasukanSakitKuda =
                             f.getOrNull(9)?.toLong() ?: 0L
+                        kubu.klanId =
+                            f.getOrNull(10)?.toInt() ?: 0
                     }
                     "KERAJAAN" -> {
                         val k = kubus[f[1].toInt()].kerajaan
@@ -1887,8 +1936,6 @@ class SimDunia {
                     "TAMU" -> dataTamu.add(f)
                     "PASUKAN" ->
                         dataPasukan.add(f)
-                    "SEKUTU" -> sekutuBaru.add(f[1].toInt())
-                    "MINTA" -> mintaBaru.add(f[1].toInt())
                     "RALLY" -> dataRally.add(f)
                     "KONVOI" -> dataKonvoi.add(f)
                     "TAMBANGUNIT" -> dataTambang.add(f)
@@ -1900,11 +1947,13 @@ class SimDunia {
         tick = tikBaru
         masaPerangBerbahaya = perangBaru
         peringatanPerang = perangBaru
+        eraKlanDimulai = eraKlanBaru
+        peringatanKlan = eraKlanBaru
+        namaKlan.clear()
+        namaKlan.putAll(namaKlanBaru)
+        undanganPemain.clear()
+        undanganBot.clear()
         totalAwalSemua = totalAwalBaru
-        relasiSekutu.clear()
-        relasiSekutu.addAll(sekutuBaru)
-        permintaanSekutu.clear()
-        permintaanSekutu.addAll(mintaBaru)
         for (kubu in kubus) {
             kubu.kontingen = null
         }
@@ -2023,6 +2072,7 @@ class SimDunia {
                         kv2[1].toLong()
                 }
             }
+            r.id = ++nomorRallyTerakhir
             rallies.add(r)
         }
         konvois.clear()
@@ -2323,24 +2373,88 @@ class SimDunia {
         }
     }
 
-    // ===== Aliansi & konvoi (v4) =====
+    // ===== KLAN & POWER (v6.0, rombakan pengguna) =====
+    //
+    // Sistem aliansi lama (berpasangan, maks 3 sekutu)
+    // DIGANTI sistem KLAN:
+    // - POWER setiap kerajaan = total attack seluruh
+    //   pasukannya: infantri x10 + kavaleri x5
+    //   (1 infantri attack 10/HP 100; 1 kavaleri
+    //   attack 5/HP 70 tapi lebih cepat).
+    // - Di menit ke-10 (TIK_ERA_KLAN) ERA KLAN
+    //   dimulai: 10 kerajaan ber-POWER tertinggi
+    //   masing-masing MENDIRIKAN klan dan menjadi
+    //   pemimpinnya; mereka mengundang kerajaan di
+    //   bawahnya untuk bergabung (maks 10 kerajaan
+    //   per klan). Kerajaan di luar 10 besar HANYA
+    //   bisa bergabung bila DIUNDANG.
+    // - Sesama anggota klan = sekutu: tidak bisa
+    //   saling serang, bisa kirim emas/bantuan,
+    //   menumpang bertahan, dan rally bersama.
 
-    /** Pasangan sekutu, kunci min*100+maks indeks kubu. */
-    private val relasiSekutu = mutableSetOf<Int>()
+    /** Nama klan per ID klan (id = indeks pendiri + 1). */
+    val namaKlan = mutableMapOf<Int, String>()
 
-    /** Permintaan tertunda, kunci dari*100+ke (berarah). */
-    private val permintaanSekutu = mutableSetOf<Int>()
+    /** Era klan sudah dimulai? (klan sudah dibentuk) */
+    var eraKlanDimulai = false
+        private set
 
-    private fun kunciPasangan(a: Int, b: Int): Int =
-        min(a, b) * 100 + max(a, b)
+    /** Peringatan era klan sudah disiarkan? */
+    private var peringatanKlan = false
 
-    /** Dua kubu beraliansi? Sekutu TIDAK bisa saling serang. */
+    /** Nomor urut rally terakhir yang dibentuk. */
+    private var nomorRallyTerakhir: Int = 0
+
+    /** Antrean undangan klan UNTUK PEMAIN (ID klan). */
+    val undanganPemain = mutableListOf<Int>()
+
+    /** Undangan tertunda untuk bot: indeks penerima
+     *  -> ID klan pengundang. */
+    private val undanganBot = mutableMapOf<Int, Int>()
+
+    /** POWER satu kubu (v6.0): total attack seluruh
+     *  pasukan yang dimilikinya — pasukan lapangan,
+     *  garnisun, rombongan tambang & kontingen tamu;
+     *  infantri x10, kavaleri x5. */
+    fun powerKubu(kubu: Kubu): Long {
+        var inf = 0L
+        var kav = 0L
+        kubu.pasukan?.let { inf += it.kolam }
+        kubu.pasukanKuda?.let { kav += it.kolam }
+        inf += kubu.kerajaan.garnisun
+        kav += kubu.kerajaan.garnisunKuda
+        rombonganTambang(kubu)?.let { inf += it.kolam }
+        kubu.kontingen?.let {
+            if (it.berkuda) kav += it.kolam else inf += it.kolam
+        }
+        return inf * 10L + kav * 5L
+    }
+
+    /** Leaderboard (v6.0): kerajaan yang masih
+     *  berdiri, urut POWER tertinggi dulu. */
+    fun papanPeringkat(): List<Kubu> =
+        kubus.filter { !it.kerajaan.hancur }
+            .sortedByDescending { powerKubu(it) }
+
+    /** Peringkat pemain di leaderboard (1 = teratas). */
+    fun peringkatPemain(): Int =
+        papanPeringkat().indexOf(pemainKubu()) + 1
+
+    /** Dua kubu beraliansi? Sekutu (satu klan)
+     *  TIDAK bisa saling serang. */
     fun beraliansi(a: Kubu, b: Kubu): Boolean =
-        a !== b &&
-            kunciPasangan(a.indeks, b.indeks) in relasiSekutu
+        a !== b && a.klanId != 0 && a.klanId == b.klanId
 
+    /** Sesama anggota klan = daftar sekutu. */
     fun daftarSekutu(kubu: Kubu): List<Kubu> =
-        kubus.filter { it !== kubu && beraliansi(kubu, it) }
+        if (kubu.klanId == 0) {
+            emptyList()
+        } else {
+            kubus.filter {
+                it !== kubu && it.klanId == kubu.klanId &&
+                    !it.kerajaan.hancur
+            }
+        }
 
     /** Kekuatan kasar satu kubu: pasukan + garnisun. */
     fun totalKekuatan(kubu: Kubu): Long =
@@ -2349,90 +2463,34 @@ class SimDunia {
             kubu.kerajaan.garnisun +
             kubu.kerajaan.garnisunKuda
 
-    /**
-     * Akal penerima permintaan aliansi (deterministik):
-     * terima bila penawar sekuat/lebih kuat darinya, atau
-     * kerajaannya sedang diserang, atau ia belum punya
-     * sekutu dan penawar minimal setengah kekuatannya.
-     */
-    private fun nilaiPenerimaan(
-        penawar: Kubu, penerima: Kubu
-    ): Boolean {
-        if (daftarSekutu(penerima).size >= MAKS_SEKUTU) {
-            return false
-        }
-        if (daftarSekutu(penawar).size >= MAKS_SEKUTU) {
-            return false
-        }
-        val a = totalKekuatan(penawar)
-        val b = totalKekuatan(penerima)
-        // Penilaian menurut gaya penerima (v5): Barbar
-        // angkuh (hanya menerima yang jauh lebih kuat),
-        // Bertahan mudah menerima sekutu.
-        return when (penerima.gayaMain) {
-            GAYA_BARBAR ->
-                a * 5L >= b * 6L ||
-                    penerima.kerajaan.diserang
-            GAYA_BERTAHAN ->
-                a * 3L >= b || penerima.kerajaan.diserang ||
-                    daftarSekutu(penerima).isEmpty()
-            else ->
-                a >= b || penerima.kerajaan.diserang ||
-                    (daftarSekutu(penerima).isEmpty() &&
-                        a * 2L >= b)
-        }
-    }
-
-    /**
-     * Minta aliansi dari [dari] ke [ke]. Ke pemain:
-     * permintaan disimpan tertunda sampai ia menjawab
-     * lewat menu kerajaannya. Ke bot: diputuskan saat
-     * itu juga. True bila aliansi terbentuk.
-     */
-    fun mintaAliansi(dari: Kubu, ke: Kubu): Boolean {
-        if (dari === ke || ke.kerajaan.hancur ||
-            dari.kerajaan.hancur
-        ) {
-            return false
-        }
-        if (beraliansi(dari, ke)) return true
-        if (ke.pemain) {
-            if (permintaanSekutu.add(
-                    dari.indeks * 100 + ke.indeks
-                )
-            ) {
-                catatPeristiwa(
-                    "📩 ${dari.nama} meminta aliansi — " +
-                        "ketuk kerajaannya untuk menjawab!"
-                )
+    /** Anggota klan yang masih berdiri. */
+    fun anggotaKlan(klanId: Int): List<Kubu> =
+        if (klanId == 0) {
+            emptyList()
+        } else {
+            kubus.filter {
+                it.klanId == klanId && !it.kerajaan.hancur
             }
-            return false
         }
-        if (!nilaiPenerimaan(dari, ke)) {
-            if (dari.pemain) {
-                catatPeristiwa(
-                    "❌ ${ke.nama} menolak permintaan " +
-                        "aliansimu"
-                )
-            }
-            return false
-        }
-        bentukAliansi(dari, ke)
-        return true
-    }
 
-    private fun bentukAliansi(a: Kubu, b: Kubu) {
-        relasiSekutu.add(kunciPasangan(a.indeks, b.indeks))
-        permintaanSekutu.remove(a.indeks * 100 + b.indeks)
-        permintaanSekutu.remove(b.indeks * 100 + a.indeks)
-        bersihkanSasaranBersama(a, b)
-        catatPeristiwa(
-            "🤝 ALIANSI terbentuk: ${a.nama} + ${b.nama}"
-        )
-    }
+    /** Pemimpin klan (pendirinya). */
+    fun pemimpinKlan(klanId: Int): Kubu? =
+        if (klanId == 0) null else kubus.getOrNull(klanId - 1)
 
-    /** Hentikan saling incar antara dua kubu yang baru
-     *  beraliansi (senjata diturunkan saat itu juga). */
+    /** Total POWER satu klan (semua anggotanya). */
+    fun powerKlan(klanId: Int): Long =
+        anggotaKlan(klanId).sumOf { powerKubu(it) }
+
+    /** Nama tampil klan; "" bila tak berklan. */
+    fun namaKlanDari(klanId: Int): String =
+        namaKlan[klanId] ?: ""
+
+    /** Kubu ini pemimpin klan? */
+    fun pemimpinKah(kubu: Kubu): Boolean =
+        kubu.klanId != 0 && kubu.klanId == kubu.indeks + 1
+
+    /** Hentikan saling incar antara dua kubu yang
+     *  baru bersekutu (senjata diturunkan). */
     private fun bersihkanSasaranBersama(a: Kubu, b: Kubu) {
         for ((x, y) in listOf(a to b, b to a)) {
             val p = x.pasukan ?: continue
@@ -2442,64 +2500,194 @@ class SimDunia {
             if (p.sasaranKerajaan?.kubu === y) {
                 p.sasaranKerajaan = null
             }
+            val pk = x.pasukanKuda ?: continue
+            if (pk.sasaranPasukan?.kubu === y) {
+                pk.sasaranPasukan = null
+            }
+            if (pk.sasaranKerajaan?.kubu === y) {
+                pk.sasaranKerajaan = null
+            }
         }
     }
 
-    fun putusAliansi(a: Kubu, b: Kubu) {
-        if (relasiSekutu.remove(
-                kunciPasangan(a.indeks, b.indeks)
-            )
-        ) {
-            catatPeristiwa(
-                "💔 Aliansi ${a.nama} + ${b.nama} putus"
-            )
+    /** Gabungkan kubu ke klan: senjata melawan semua
+     *  anggota diturunkan, undangan tertundanya
+     *  dibersihkan. */
+    private fun gabungKlan(kubu: Kubu, klanId: Int) {
+        val lama = kubu.klanId
+        if (lama == klanId) return
+        kubu.klanId = klanId
+        undanganBot.remove(kubu.indeks)
+        if (kubu.pemain) undanganPemain.clear()
+        for (anggota in anggotaKlan(klanId)) {
+            if (anggota !== kubu) {
+                bersihkanSasaranBersama(kubu, anggota)
+            }
         }
-        // Kontingen yang menetap di kerajaan pihak lain
-        // ditarik pulang otomatis saat aliansi putus.
-        if (a.kontingen?.tuanRumah === b.kerajaan) {
-            keluarDariKerajaanSekutu(a)
-        }
-        if (b.kontingen?.tuanRumah === a.kerajaan) {
-            keluarDariKerajaanSekutu(b)
-        }
+        catatPeristiwa(
+            "🏰 ${kubu.nama} bergabung dengan " +
+                namaKlanDari(klanId) + "!"
+        )
     }
 
-    // ----- API aliansi untuk pemain -----
-
-    fun pemainMintaAliansi(indeks: Int): Boolean =
-        mintaAliansi(pemainKubu(), kubus[indeks])
-
-    fun adaPermintaanDari(indeks: Int): Boolean =
-        (indeks * 100 + pemainKubu().indeks) in
-            permintaanSekutu
-
-    fun pemainTerimaAliansi(indeks: Int): Boolean {
-        val pemain = pemainKubu()
-        val dari = kubus[indeks]
-        if (!adaPermintaanDari(indeks)) return false
-        if (daftarSekutu(pemain).size >= MAKS_SEKUTU ||
-            daftarSekutu(dari).size >= MAKS_SEKUTU
-        ) {
+    /**
+     * Akal bot menerima undangan klan (deterministik,
+     * menurut gaya): pada dasarnya terima bila POWER
+     * gabungan klan pengundang sekuat/lebih kuat dari
+     * powernya sendiri; Barbar lebih angkuh, Bertahan
+     * lebih mudah bergabung; kerajaan yang sedang
+     * diserang hampir selalu menerima perlindungan.
+     */
+    private fun botTerimaUndanganKlan(
+        penerima: Kubu, klanId: Int
+    ): Boolean {
+        if (anggotaKlan(klanId).size >= MAKS_ANGGOTA_KLAN) {
             return false
         }
-        bentukAliansi(dari, pemain)
-        return true
+        val a = powerKlan(klanId)
+        val b = powerKubu(penerima)
+        return when (penerima.gayaMain) {
+            GAYA_BARBAR ->
+                a * 5L >= b * 6L ||
+                    penerima.kerajaan.diserang
+            GAYA_BERTAHAN ->
+                a * 3L >= b || penerima.kerajaan.diserang
+            else ->
+                a >= b || penerima.kerajaan.diserang ||
+                    a * 2L >= b
+        }
     }
 
-    fun pemainTolakAliansi(indeks: Int) {
-        permintaanSekutu.remove(
-            indeks * 100 + pemainKubu().indeks
-        )
+    /** Pemimpin klan mengirim undangan ke target. */
+    private fun undangKeKlan(
+        pemimpin: Kubu, target: Kubu
+    ) {
+        val klanId = pemimpin.klanId
+        if (klanId == 0 || target.klanId != 0) return
+        if (anggotaKlan(klanId).size >= MAKS_ANGGOTA_KLAN) {
+            return
+        }
+        if (target.pemain) {
+            if (klanId !in undanganPemain) {
+                undanganPemain.add(klanId)
+                catatPeristiwa(
+                    "📩 " + namaKlanDari(klanId) +
+                        " mengundangmu bergabung! " +
+                        "Buka menu 🛡️ Klan untuk menjawab."
+                )
+            }
+        } else if (target.indeks !in undanganBot) {
+            undanganBot[target.indeks] = klanId
+        }
+    }
+
+    /** Event ERA KLAN (v6.0): di menit ke-10, 10
+     *  kerajaan ber-POWER tertinggi mendirikan
+     *  klannya masing-masing. Dipanggil berkala
+     *  dari langkah inti seperti event lainnya. */
+    private fun periksaEraKlan() {
+        if (eraKlanDimulai || masaPerangBerbahaya) return
+        if (!peringatanKlan &&
+            tick >= TIK_ERA_KLAN - 3_000L
+        ) {
+            peringatanKlan = true
+            catatPeristiwa(
+                "📯 Menit ke-10 mendekat — kerajaan-" +
+                    "kerajaan terkuat bersiap mendirikan " +
+                    "KLAN mereka!"
+            )
+        }
+        if (tick < TIK_ERA_KLAN) return
+        eraKlanDimulai = true
+        val pendiri = papanPeringkat()
+            .take(JUMLAH_PENDIRI_KLAN)
+        for (p in pendiri) {
+            p.klanId = p.indeks + 1
+            namaKlan[p.klanId] =
+                "Klan " + p.nama.substringAfterLast(' ')
+        }
         catatPeristiwa(
-            "❌ Kau menolak aliansi ${kubus[indeks].nama}"
+            "👑 ERA KLAN DIMULAI! 10 kerajaan terkuat " +
+                "mendirikan klannya — mereka akan " +
+                "mengundang kerajaan lain bergabung " +
+                "(maks 10 per klan). Cek 🏆 Leaderboard!"
         )
     }
 
-    fun pemainPutusAliansi(indeks: Int) =
-        putusAliansi(pemainKubu(), kubus[indeks])
+    // ----- API klan untuk pemain -----
 
     fun pemainBeraliansiDengan(indeks: Int): Boolean =
         beraliansi(pemainKubu(), kubus[indeks])
+
+    /** Pemain menerima undangan klan. Null = berhasil. */
+    fun pemainGabungKlan(klanId: Int): String? {
+        val pemain = pemainKubu()
+        if (pemain.klanId != 0) {
+            return "Kamu sudah berklan"
+        }
+        if (klanId !in undanganPemain) {
+            return "Undangan itu sudah tidak berlaku"
+        }
+        if (anggotaKlan(klanId).size >= MAKS_ANGGOTA_KLAN) {
+            undanganPemain.remove(klanId)
+            return "Klan itu sudah penuh (maks 10)"
+        }
+        undanganPemain.remove(klanId)
+        gabungKlan(pemain, klanId)
+        return null
+    }
+
+    /** Pemain menolak undangan klan. */
+    fun pemainTolakUndangan(klanId: Int) {
+        if (undanganPemain.remove(klanId)) {
+            catatPeristiwa(
+                "❌ Kau menolak undangan " +
+                    namaKlanDari(klanId)
+            )
+        }
+    }
+
+    /** Pemain (pemimpin klan) mengundang bot.
+     *  Null = bot bergabung; selain itu teks gagal. */
+    fun pemainUndangBot(indeks: Int): String? {
+        val pemain = pemainKubu()
+        if (!pemimpinKah(pemain)) {
+            return "Hanya pemimpin klan yang bisa mengundang"
+        }
+        val target = kubus.getOrNull(indeks)
+            ?: return "Kerajaan tidak ditemukan"
+        if (target.kerajaan.hancur) {
+            return "Kerajaannya sudah runtuh"
+        }
+        if (target.klanId != 0) {
+            return "Ia sudah berklan"
+        }
+        if (anggotaKlan(pemain.klanId).size >=
+            MAKS_ANGGOTA_KLAN
+        ) {
+            return "Klanmu sudah penuh (maks 10)"
+        }
+        if (!botTerimaUndanganKlan(target, pemain.klanId)) {
+            return target.nama + " menolak undangan " +
+                "klanmu — klanmu belum cukup kuat baginya"
+        }
+        gabungKlan(target, pemain.klanId)
+        return null
+    }
+
+    /** Pemain keluar dari klannya (bukan pemimpin).
+     *  Null = berhasil. */
+    fun pemainKeluarKlan(): String? {
+        val pemain = pemainKubu()
+        if (pemain.klanId == 0) return "Kamu tidak berklan"
+        if (pemimpinKah(pemain)) {
+            return "Pemimpin tidak bisa meninggalkan klannya"
+        }
+        val nama = namaKlanDari(pemain.klanId)
+        pemain.klanId = 0
+        catatPeristiwa("🚪 Kau keluar dari $nama")
+        return null
+    }
 
     // ----- Konvoi: kirim emas & bantuan -----
 
@@ -2706,6 +2894,7 @@ class SimDunia {
         )
         r.kontribusi[pembentuk] = jumlah
         r.kolam = jumlah
+        r.id = ++nomorRallyTerakhir
         rallies.add(r)
         pembentuk.tikRallyTerakhir = tick
         catatPeristiwa(
@@ -4030,8 +4219,13 @@ class SimDunia {
         }
         if (tick < TIK_PERANG_BERBAHAYA) return
         masaPerangBerbahaya = true
-        relasiSekutu.clear()
-        permintaanSekutu.clear()
+        // PEMBERONTAKAN (v6.0): semua KLAN bubar.
+        for (kubu in kubus) {
+            kubu.klanId = 0
+        }
+        namaKlan.clear()
+        undanganPemain.clear()
+        undanganBot.clear()
         for (kubu in kubus) {
             if (kubu.kontingen != null) {
                 keluarDariKerajaanSekutu(kubu)
@@ -4098,15 +4292,12 @@ class SimDunia {
         k.garnisunKuda = 0L
         k.antreanLatih = 0L
         k.antreanLatihKuda = 0L
-        // Aliansi kubu yang runtuh ikut bubar (v4), dan
-        // konvoi dari/ke kerajaannya batal di tengah jalan.
+        // Keanggotaan klan kubu yang runtuh berakhir
+        // (v6.0), dan konvoi dari/ke kerajaannya batal
+        // di tengah jalan.
         val idxKubu = k.kubu.indeks
-        relasiSekutu.removeAll {
-            it / 100 == idxKubu || it % 100 == idxKubu
-        }
-        permintaanSekutu.removeAll {
-            it / 100 == idxKubu || it % 100 == idxKubu
-        }
+        k.kubu.klanId = 0
+        undanganBot.remove(idxKubu)
         konvois.removeAll {
             it.dari === k.kubu || it.tujuan === k
         }
@@ -4620,28 +4811,40 @@ class SimDunia {
      */
     private fun perilakuAliansi(kubu: Kubu, k: Kerajaan) {
         // Masa Perang Berbahaya (v5.7): diplomasi
-        // mati — tak ada aliansi baru, tak ada
+        // mati — tak ada undangan klan, tak ada
         // bantuan sekutu; semua berdiri sendiri.
         if (masaPerangBerbahaya) return
-        if (daftarSekutu(kubu).size < MAKS_SEKUTU &&
-            Random.nextFloat() < 0.03f
-        ) {
-            val kandidat = kubus
-                .filter {
-                    it !== kubu && !it.kerajaan.hancur &&
-                        !beraliansi(kubu, it)
-                }
-                .randomOrNull()
-            if (kandidat != null) {
-                if (kandidat.pemain) {
-                    if (k.diserang ||
-                        totalKekuatan(kubu) <
-                        totalKekuatan(kandidat)
-                    ) {
-                        mintaAliansi(kubu, kandidat)
+        // KLAN (v6.0): pemimpin klan yang belum penuh
+        // mengundang kerajaan tak-berklan terkuat
+        // yang belum diundang siapa pun (jeda ±15
+        // detik per undangan); bot yang diundang
+        // menimbang undangannya di giliran
+        // keputusannya sendiri.
+        if (eraKlanDimulai) {
+            if (pemimpinKah(kubu) &&
+                anggotaKlan(kubu.klanId).size <
+                MAKS_ANGGOTA_KLAN &&
+                tick - kubu.tikUndangKlanTerakhir > 450L
+            ) {
+                val target = kubus
+                    .filter {
+                        it !== kubu && it.klanId == 0 &&
+                            !it.kerajaan.hancur &&
+                            (it.pemain ||
+                                it.indeks !in undanganBot)
                     }
+                    .maxByOrNull { powerKubu(it) }
+                if (target != null) {
+                    undangKeKlan(kubu, target)
+                    kubu.tikUndangKlanTerakhir = tick
+                }
+            }
+            val undangan = undanganBot[kubu.indeks]
+            if (kubu.klanId == 0 && undangan != null) {
+                if (botTerimaUndanganKlan(kubu, undangan)) {
+                    gabungKlan(kubu, undangan)
                 } else {
-                    mintaAliansi(kubu, kandidat)
+                    undanganBot.remove(kubu.indeks)
                 }
             }
         }

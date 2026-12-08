@@ -226,13 +226,26 @@ class MainActivity : AndroidApplication() {
                     "❤️‍🩹 Kerajaan yang sedang tidak diserang " +
                     "memperbaiki HP-nya perlahan — pengepungan " +
                     "harus ditekan terus.\n\n" +
-                    "🤝 ALIANSI: KETUK kerajaan lain untuk " +
-                    "membuka profilnya — minta aliansi, jawab " +
-                    "permintaan, kirim emas, kirim bantuan. " +
-                    "Sekutu TIDAK bisa saling serang (maks 3 " +
-                    "sekutu), ditandai 🤝 dan cincin hijau. " +
-                    "Bot juga beraliansi satu sama lain dan " +
-                    "bisa memintamu. Bot punya gaya main " +
+                    "⚡ POWER & 🏆 LEADERBOARD: setiap " +
+                    "kerajaan punya POWER = total serang " +
+                    "seluruh pasukannya (1 infantri " +
+                    "serang 10, 1 kavaleri serang 5 tapi " +
+                    "lebih cepat). Ikon 🏆 membuka " +
+                    "peringkat POWER semua kerajaan.\n\n" +
+                    "🛡️ KLAN: di MENIT KE-10 permainan, " +
+                    "ERA KLAN dimulai — 10 kerajaan " +
+                    "ber-POWER tertinggi masing-masing " +
+                    "MENDIRIKAN klan dan jadi pemimpinnya, " +
+                    "lalu mengundang kerajaan di bawahnya " +
+                    "bergabung (maks 10 kerajaan per " +
+                    "klan). Di luar 10 besar kamu HANYA " +
+                    "bisa gabung bila DIUNDANG: undangan " +
+                    "muncul sebagai pemberitahuan di " +
+                    "layar & di menu 🛡️ Klan. Sesama " +
+                    "anggota klan adalah SEKUTU: tidak " +
+                    "bisa saling serang, bisa kirim " +
+                    "emas/bantuan, menumpang bertahan & " +
+                    "rally bersama. Bot punya gaya main " +
                     "berbeda: Barbar, Bertahan, Licik, " +
                     "Seimbang.\n\n" +
                     "🐫 KONVOI: kiriman emas & bantuan berjalan " +
@@ -241,12 +254,16 @@ class MainActivity : AndroidApplication() {
                     "musuh di jalan bisa menghancurkannya dan " +
                     "merampas emasnya. Kirim emas HANYA bisa " +
                     "ke sekutu, lewat profil kerajaannya.\n\n" +
-                    "🚩 RALLY: serangan gabungan aliansimu! " +
-                    "Dari profil kastil musuh (tombol Rally di " +
-                    "samping Aliansi) atau profil pasukan musuh " +
+                    "🚩 RALLY: serangan gabungan klanmu! " +
+                    "Dari profil kastil musuh (tombol Rally) " +
+                    "atau profil pasukan musuh " +
                     "yang kau ketuk di peta: bentuk rally " +
                     "dengan sumbangan garnisunmu, sekutu bebas " +
-                    "gabung dengan jumlah sesukanya — pasukan " +
+                    "gabung — jumlah sumbangannya diatur " +
+                    "bebas memakai SEEKBAR — dan bila sekutu " +
+                    "klanmu yang membentuk rally, muncul " +
+                    "pemberitahuan di layarmu dengan tombol " +
+                    "ikut. Pasukan " +
                     "mereka berjalan ke kastilmu, 1 menit " +
                     "berkumpul, lalu pasukan gabungan 🚩 " +
                     "berangkat menghajar target. Sisa " +
