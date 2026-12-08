@@ -401,7 +401,7 @@ class BattleActivity : AndroidApplication() {
                 val gagal = game.sim.pemainSerangHoly()
                 kabarToast(
                     gagal ?: "⚔️ Pasukanmu berangkat " +
-                        "merebut Holy!"
+                        "merebut Takhta Raja!"
                 )
                 segarkanPanelHoly()
             }
@@ -1208,11 +1208,11 @@ class BattleActivity : AndroidApplication() {
             }
         }
         // Label tambahan: 12 konvoi + 2 rally (v4.4)
-        // + 4 rombongan tambang (v4.8) + 1 Holy
-        // (v7.0) + 6 BARBAR (v7.2) = 25, urutannya
-        // sama dengan tambahan di
+        // + 4 rombongan tambang (v4.8) + 1 Takhta
+        // (v7.0) + 10 BARBAR (v7.2/v8.0) = 29,
+        // urutannya sama dengan tambahan di
         // RowGame.posisiLabel().
-        repeat(25) { j ->
+        repeat(29) { j ->
             val tv = TextView(this)
             tv.setBackgroundResource(R.drawable.bg_label)
             tv.setTextColor(Color.parseColor("#FFFFFF"))
@@ -1254,7 +1254,19 @@ class BattleActivity : AndroidApplication() {
         labelViews.add(tvHoly)
     }
 
+    /** Penyegar UI berkala. SELURUH bacaan
+     *  keadaan sim dari utas UI berjalan di
+     *  bawah kunci sim yang sama dengan
+     *  langkah & render (fix NPE v8.0: balapan
+     *  utas membuat pengurutan daftar konvoi
+     *  membaca elemen null dan crash). */
     private fun segarkanUi() {
+        synchronized(game.sim.kunci) {
+            segarkanUiInti()
+        }
+    }
+
+    private fun segarkanUiInti() {
         val sim = game.sim
         tvPasukan.text =
             "🔵 ${MesinPerang.formatAngka(sim.kolamPemainTotal())}" +
@@ -1264,9 +1276,9 @@ class BattleActivity : AndroidApplication() {
             if (sim.holyTerbuka()) {
                 val pemilikH = sim.holyPemilik()
                 if (pemilikH != null) {
-                    " • ✨ Holy: ${pemilikH.nama}"
+                    " • 👑 Raja: ${pemilikH.nama}"
                 } else {
-                    " • ✨ Holy TERBUKA!"
+                    " • 👑 Takhta TERBUKA!"
                 }
             } else {
                 ""
@@ -1411,15 +1423,15 @@ class BattleActivity : AndroidApplication() {
                         val pemilikH = sim.holyPemilik()
                         when {
                             !sim.holyTerbuka() ->
-                                "✨ HOLY\n🔒 Tersegel"
+                                "👑 LOST KINGDOM\n🔒 Tersegel"
                             pemilikH != null ->
-                                "✨ HOLY\n👑 " +
+                                "👑 LOST KINGDOM\n👑 RAJA: " +
                                     pemilikH.nama + "\nHP " +
                                     MesinPerang.formatAngka(
                                         sim.holyHp
                                     )
                             else ->
-                                "✨ HOLY\nHP " +
+                                "👑 LOST KINGDOM\nHP " +
                                     MesinPerang.formatAngka(
                                         sim.holyHp
                                     )
@@ -2116,7 +2128,7 @@ class BattleActivity : AndroidApplication() {
             val sisaDtk = (sisaTik * 33L / 1000L)
                 .coerceAtLeast(0L)
             sb.append(
-                "🔒 Holy masih TERSEGEL — terbuka " +
+                "🔒 Lost Kingdom masih TERSEGEL — terbuka " +
                     "dalam ±${sisaDtk / 60}:" +
                     "%02d".format(sisaDtk % 60) +
                     " lagi (1 jam permainan).\n\n"
@@ -2201,6 +2213,8 @@ class BattleActivity : AndroidApplication() {
         papan.forEachIndexed { i, kubu ->
             val penanda = when {
                 kubu.pemain -> " 👈 KAMU"
+                sim.holyPemilik() === kubu ->
+                    " 👑 RAJA KD " + SimDunia.NOMOR_KD
                 sim.pemimpinKah(kubu) -> " 👑"
                 else -> ""
             }
@@ -2269,8 +2283,10 @@ class BattleActivity : AndroidApplication() {
                 "kerajaan ber-POWER tertinggi di " +
                 "🏆 Leaderboard mendirikan klannya dan " +
                 "mengundang kerajaan lain bergabung " +
-                "(maks 10 per klan). Di luar 10 besar, " +
-                "hanya bisa gabung bila DIUNDANG.\n\n" +
+                "(maks 10 per klan). Sesudah itu siapa " +
+                "pun BEBAS gabung klan mana pun yang " +
+                "belum penuh, dan bebas keluar kapan " +
+                "pun (v8.0).\n\n" +
                 "⚡ POWERmu: " +
                 MesinPerang.formatAngka(sim.powerKubu(pemain)) +
                 " (peringkat " + sim.peringkatPemain() +
@@ -2281,9 +2297,10 @@ class BattleActivity : AndroidApplication() {
         if (klanKu == 0) {
             tvKlanJudul.text = "🛡️ KLAN — belum berklan"
             var info = "Kamu belum bergabung dengan " +
-                "klan mana pun.\nDi luar 10 besar, " +
-                "kerajaan hanya bisa bergabung bila " +
-                "DIUNDANG pemimpin klan."
+                "klan mana pun.\nKini BEBAS: gabung " +
+                "langsung klan mana pun yang belum " +
+                "penuh lewat tombol di bawah — tanpa " +
+                "perlu undangan (v8.0)."
             if (sim.undanganPemain.isNotEmpty()) {
                 info += "\n\n📩 Ada " +
                     sim.undanganPemain.size +
@@ -2323,6 +2340,27 @@ class BattleActivity : AndroidApplication() {
                         "❌ Tolak " + sim.namaKlanDari(id)
                     ) {
                         sim.pemainTolakUndangan(id)
+                        segarkanPanelKlan()
+                        segarkanUi()
+                    }
+                )
+            }
+            for (id in sim.namaKlan.keys.sorted()) {
+                val jumlah = sim.anggotaKlan(id).size
+                if (jumlah >= SimDunia.MAKS_ANGGOTA_KLAN) {
+                    continue
+                }
+                wadahKlanAksi.addView(
+                    buatTombolKlan(
+                        "🚪 Gabung " + sim.namaKlanDari(id) +
+                            " (" + jumlah + "/10)"
+                    ) {
+                        val gagal =
+                            sim.pemainGabungKlanBebas(id)
+                        kabarToast(
+                            gagal ?: "🏰 Selamat datang " +
+                                "di klan!"
+                        )
                         segarkanPanelKlan()
                         segarkanUi()
                     }
@@ -2373,18 +2411,24 @@ class BattleActivity : AndroidApplication() {
                     )
                 }
             }
-        } else {
-            wadahKlanAksi.addView(
-                buatTombolKlan("🚪 Keluar dari klan") {
-                    val gagal = sim.pemainKeluarKlan()
-                    kabarToast(
-                        gagal ?: "Kamu keluar dari klan"
-                    )
-                    segarkanPanelKlan()
-                    segarkanUi()
-                }
-            )
         }
+        wadahKlanAksi.addView(
+            buatTombolKlan(
+                if (sim.pemimpinKah(pemain)) {
+                    "🚪 Keluar dari klan (serahkan " +
+                        "kepemimpinan)"
+                } else {
+                    "🚪 Keluar dari klan"
+                }
+            ) {
+                val gagal = sim.pemainKeluarKlan()
+                kabarToast(
+                    gagal ?: "Kamu keluar dari klan"
+                )
+                segarkanPanelKlan()
+                segarkanUi()
+            }
+        )
     }
 
     /** Tampilkan baris SEEKBAR gabung rally dengan

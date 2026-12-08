@@ -43,6 +43,14 @@
         android:padding="6dp">
 
         <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🗺️ KD 1945"
+            android:textColor="#FFE082"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/tvPasukanKamu"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -1110,7 +1118,7 @@
             android:id="@+id/tvHolyJudul"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="✨ HOLY"
+            android:text="👑 LOST KINGDOM"
             android:textColor="#FFE082"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -1128,7 +1136,7 @@
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="8dp"
-            android:text="⚔️ Kirim Pasukan Merebut Holy" />
+            android:text="⚔️ Kirim Pasukan Merebut Takhta Raja" />
 
         <Button
             android:id="@+id/btnHolyTutup"

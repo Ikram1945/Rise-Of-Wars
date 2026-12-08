@@ -90,6 +90,42 @@ object DataWars {
         "Batalyon Fajar" to "#FFCA28"
     )
 
+    /** Nama + warna TAMBAHAN (v8.0): peta kini
+     *  berisi 100 kerajaan, jadi 50 nama lagi
+     *  dibangkitkan dari kombinasi awalan-akhiran
+     *  (deterministik, tanpa mengulang 49 nama
+     *  utama di atas). */
+    val pasukanAITambahan: List<Pair<String, String>>
+        get() {
+            val awalan = listOf(
+                "Legiun", "Batalyon", "Kavaleri",
+                "Pasukan", "Resimen"
+            )
+            val akhiran = listOf(
+                "Cakra", "Waja", "Segara", "Arum",
+                "Brama", "Tirta", "Gala", "Rimba",
+                "Sutra", "Mega"
+            )
+            val warna = listOf(
+                "#FF8A65", "#BA68C8", "#4DB6AC",
+                "#AED581", "#FFD54F", "#90CAF9",
+                "#F48FB1", "#BCAAA4", "#80CBC4",
+                "#CE93D8"
+            )
+            val utama = pasukanAI.map { it.first }.toSet()
+            val hasil = mutableListOf<Pair<String, String>>()
+            var w = 0
+            for (a in awalan) {
+                for (b in akhiran) {
+                    val nama = "$a $b"
+                    if (nama in utama) continue
+                    hasil.add(nama to warna[w % warna.size])
+                    w++
+                }
+            }
+            return hasil
+        }
+
     const val WARNA_PEMAIN = "#42A5F5"
 
     /** Catat satu pertempuran selesai; peringkat 1 = menang. */

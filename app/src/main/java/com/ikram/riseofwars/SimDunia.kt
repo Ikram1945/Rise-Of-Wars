@@ -151,6 +151,29 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.0 (RISE-WARS-V8.0, rombakan pengguna):
+ * FIX NPE label konvoi (balapan utas UI vs
+ * GL — segarkanUi kini di bawah kunci sim;
+ * helper label memakai salinan daftar).
+ * SKALA: peta 12.000 -> 17.000, kerajaan
+ * 50 -> 100 (kisi 10x11, 50 nama bot baru),
+ * tambang 48 -> 80, barbar 6 -> 10; modal
+ * awal bot dipersempit 120–257 rb agar
+ * pemain sungguh bisa menembus 10 besar.
+ * KLAN: pemain top-10 PASTI pendiri;
+ * kepemimpinan kini eksplisit (peta
+ * pemimpin) — pemimpin bisa keluar &
+ * menyerahkan tongkat ke anggota terkuat;
+ * pemain & bot BEBAS keluar masuk klan
+ * (gabung tanpa undangan ke klan belum
+ * penuh; bot kadang pindah klan). Pasca-era
+ * klan penyerangan DITENANGKAN: ambang
+ * kepung x0,75 + jeda kepung ±2 menit.
+ * HOLY menjadi LOST KINGDOM: penguasanya
+ * RAJA KD 1945 (judul di leaderboard &
+ * HUD); label "KD 1945" tampil di HUD.
+ * Rencana KvK antar-KD dicatat, belum
+ * dibangun.
  * v7.2 (RISE-WARS-V7.2, perbaikan + fitur
  * pengguna): FIX ConcurrentModification-
  * Exception di prosesTambang (laporan crash
@@ -407,7 +430,16 @@ import kotlin.random.Random
 class SimDunia {
 
     companion object {
-        const val DUNIA = 12000f
+        const val DUNIA = 17000f
+
+        /** Nomor KD (Kingdom) peta ini (v8.0,
+         *  perintah pengguna): tampil di HUD.
+         *  RENCANA MASA DEPAN pengguna: sistem
+         *  KvK — beberapa KD (mis. 1945 vs 1965)
+         *  digabung ke satu peta raksasa; kerajaan
+         *  se-KD tak bisa saling serang walau
+         *  beda klan. BELUM dibangun. */
+        const val NOMOR_KD = 1945
 
         /** Gaya main bot (v5): kepribadian strategi. */
         const val GAYA_SEIMBANG = 0
@@ -474,8 +506,9 @@ class SimDunia {
         /** Lama perisai sesudah teleport (10 mnt). */
         const val TIK_PERISAI = 18_200L
 
-        /** Jumlah gerombolan barbar di peta. */
-        const val JUMLAH_BARBAR = 6
+        /** Jumlah gerombolan barbar di peta
+         *  (v8.0: 10 di peta yang lebih luas). */
+        const val JUMLAH_BARBAR = 10
 
         /** Kecepatan gerak gerombolan barbar
          *  (sedikit di bawah pasukan biasa —
@@ -902,6 +935,10 @@ class SimDunia {
          *  tik ini (v7.2). */
         var buffMisiSampai: Long = 0L
 
+        /** Tik perintah kepung terakhir (jeda
+         *  kepung pasca-era klan, v8.0). */
+        var tikKepungTerakhir: Long = -100_000L
+
         /** Tik terakhir bot ini diperintah ke
          *  Holy (jeda AI Holy, v7.0). */
         var tikHolyTerakhir: Long = -100_000L
@@ -953,18 +990,27 @@ class SimDunia {
     val tambangs: List<Tambang> = buatTambang()
 
     private fun buatTambang(): List<Tambang> {
-        // v7.1: tambang diperbanyak 25 -> 48
-        // (kisi 7x7; sel paling tengah SENGAJA
-        // kosong — di sanalah Holy berdiri).
+        // v7.1: 25 -> 48 tambang; v8.0: 80
+        // tambang (kisi 9x9; sel paling tengah
+        // SENGAJA kosong — di sanalah Takhta
+        // Raja / Lost Kingdom berdiri).
         val rng = Random(555777L)
-        val lebar = DUNIA / 7f
+        val lebar = DUNIA / 9f
         val lajuList = listOf(
             0.20f, 0.20f, 0.20f, 0.20f,
             0.20f, 0.20f, 0.20f, 0.20f,
+            0.20f, 0.20f, 0.20f, 0.20f,
+            0.20f, 0.20f, 0.20f, 0.20f,
             0.10f, 0.10f, 0.10f, 0.10f,
             0.10f, 0.10f, 0.10f, 0.10f,
             0.10f, 0.10f, 0.10f, 0.10f,
             0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
             0.05f, 0.05f, 0.05f, 0.05f,
             0.05f, 0.05f, 0.05f, 0.05f,
             0.05f, 0.05f, 0.05f, 0.05f,
@@ -975,10 +1021,10 @@ class SimDunia {
         val hasil = mutableListOf<Tambang>()
         val namaTerpakai = mutableMapOf<String, Int>()
         var idx = 0
-        for (r in 0 until 7) {
-            for (c in 0 until 7) {
-                // Sel tengah = lokasi Holy (v7.1).
-                if (r == 3 && c == 3) continue
+        for (r in 0 until 9) {
+            for (c in 0 until 9) {
+                // Sel tengah = lokasi Takhta (v7.1).
+                if (r == 4 && c == 4) continue
                 val x = ((c + 0.5f) * lebar +
                     (rng.nextFloat() - 0.5f) * 600f)
                     .coerceIn(300f, DUNIA - 300f)
@@ -1108,11 +1154,11 @@ class SimDunia {
         // tersimpan (yang tersimpan hanya indeks).
         // Jarak antar benteng tetangga >= ±1.060.
         val rngPosisi = Random(20261208L)
-        val lebarSel = DUNIA / 7f
-        val tinggiSel = DUNIA / 8f
+        val lebarSel = DUNIA / 10f
+        val tinggiSel = DUNIA / 11f
         val semuaSel = mutableListOf<Pair<Float, Float>>()
-        for (r in 0 until 8) {
-            for (c in 0 until 7) {
+        for (r in 0 until 11) {
+            for (c in 0 until 10) {
                 semuaSel.add(
                     ((c + 0.5f) * lebarSel +
                         (rngPosisi.nextFloat() - 0.5f) *
@@ -1130,9 +1176,15 @@ class SimDunia {
             )
         }!!
         semuaSel.remove(selPemain)
-        val selBot = semuaSel.shuffled(rngPosisi).take(49)
-        val totalAI = List(49) { i ->
-            90_000L + i * 6_100L
+        val selBot = semuaSel.shuffled(rngPosisi).take(99)
+        // Modal awal bot (v8.0, 100 kerajaan):
+        // sebaran DIPERSEMPIT (120–257 rb) agar
+        // pemain (210 rb) sungguh bisa menembus
+        // 10 besar pendiri klan — dulu sebaran
+        // 90–383 rb membuat pemain praktis tak
+        // pernah jadi pendiri (keluhan pengguna).
+        val totalAI = List(99) { i ->
+            120_000L + i * 1_400L
         }.shuffled()
         // Kubu pemain: kerajaan di selatan. Modal
         // awal mengikuti PROFIL persisten (v5.1):
@@ -1162,7 +1214,9 @@ class SimDunia {
             kubuPemain,
             totalPasukanAwal - kubuPemain.kerajaan.garnisun
         )
-        DataWars.pasukanAI.forEachIndexed { i, (nama, hex) ->
+        (DataWars.pasukanAI +
+            DataWars.pasukanAITambahan)
+            .forEachIndexed { i, (nama, hex) ->
             val (kx, ky) = selBot[i]
             val kubu = Kubu(i + 1, nama, hex, false)
             // Gaya main bot (v5) bergiliran: Barbar,
@@ -1913,6 +1967,8 @@ class SimDunia {
             sb.append("KLAN|").append(idKlan)
                 .append('|')
                 .append(nama.replace("|", "/"))
+                .append('|')
+                .append(pemimpinKlanMap[idKlan] ?: -1)
                 .append('\n')
         }
         for (kubu in kubus) {
@@ -2100,6 +2156,7 @@ class SimDunia {
         var perangBaru = false
         var eraKlanBaru = false
         val namaKlanBaru = mutableMapOf<Int, String>()
+        val pemimpinBaru = mutableMapOf<Int, Int>()
         val dataMisi = mutableListOf<List<String>>()
         val dataBarbar = mutableListOf<List<String>>()
         var holyHpBaru = HOLY_HP_MAKS
@@ -2121,8 +2178,14 @@ class SimDunia {
                     "KLANERA" -> eraKlanBaru = f[1] == "1"
                     "MISI" -> dataMisi.add(f)
                     "BARBAR" -> dataBarbar.add(f)
-                    "KLAN" -> namaKlanBaru[f[1].toInt()] =
-                        f.getOrNull(2) ?: ""
+                    "KLAN" -> {
+                        namaKlanBaru[f[1].toInt()] =
+                            f.getOrNull(2) ?: ""
+                        val pIdx = f.getOrNull(3)?.toInt()
+                        if (pIdx != null && pIdx >= 0) {
+                            pemimpinBaru[f[1].toInt()] = pIdx
+                        }
+                    }
                     "HOLY" -> {
                         holyHpBaru =
                             f.getOrNull(1)?.toLong()
@@ -2204,7 +2267,27 @@ class SimDunia {
         holyHp = holyHpBaru
         holyPemilikIndeks = holyPemilikBaru
         namaKlan.clear()
+        pemimpinKlanMap.clear()
         namaKlan.putAll(namaKlanBaru)
+        pemimpinKlanMap.putAll(pemimpinBaru)
+        // Simpanan lama tanpa catatan pemimpin:
+        // simpulkan dari pendiri (indeks+1 == ID
+        // klan), atau anggota terkuat.
+        for (idKlan in namaKlan.keys) {
+            if (idKlan !in pemimpinKlanMap) {
+                val pendiri = kubus.getOrNull(idKlan - 1)
+                pemimpinKlanMap[idKlan] =
+                    if (pendiri != null &&
+                        pendiri.klanId == idKlan
+                    ) {
+                        pendiri.indeks
+                    } else {
+                        anggotaKlan(idKlan)
+                            .maxByOrNull { powerKubu(it) }
+                            ?.indeks ?: continue
+                    }
+            }
+        }
         for (f in dataMisi) {
             val kubu = kubus.getOrNull(f[1].toInt())
                 ?: continue
@@ -2831,6 +2914,15 @@ class SimDunia {
     /** Nama klan per ID klan (id = indeks pendiri + 1). */
     val namaKlan = mutableMapOf<Int, String>()
 
+    /** Pemimpin tiap klan (v8.0): ID klan ->
+     *  indeks kubu pemimpinnya. Dulu kepemimpinan
+     *  disimpulkan dari "klanId == indeks+1"
+     *  (pendiri) — kini EKSPLISIT agar pemimpin
+     *  bisa KELUAR dan menyerahkan tongkatnya
+     *  (perintah pengguna: bebas keluar masuk
+     *  klan). */
+    val pemimpinKlanMap = mutableMapOf<Int, Int>()
+
     /** Era klan sudah dimulai? (klan sudah dibentuk) */
     var eraKlanDimulai = false
         private set
@@ -2943,7 +3035,13 @@ class SimDunia {
 
     /** Pemimpin klan (pendirinya). */
     fun pemimpinKlan(klanId: Int): Kubu? =
-        if (klanId == 0) null else kubus.getOrNull(klanId - 1)
+        if (klanId == 0) {
+            null
+        } else {
+            pemimpinKlanMap[klanId]?.let {
+                kubus.getOrNull(it)
+            }
+        }
 
     /** Total POWER satu klan (semua anggotanya). */
     fun powerKlan(klanId: Int): Long =
@@ -2955,7 +3053,8 @@ class SimDunia {
 
     /** Kubu ini pemimpin klan? */
     fun pemimpinKah(kubu: Kubu): Boolean =
-        kubu.klanId != 0 && kubu.klanId == kubu.indeks + 1
+        kubu.klanId != 0 &&
+            pemimpinKlanMap[kubu.klanId] == kubu.indeks
 
     /** Hentikan saling incar antara dua kubu yang
      *  baru bersekutu (senjata diturunkan). */
@@ -3174,17 +3273,18 @@ class SimDunia {
         ) {
             peringatanHoly = true
             catatPeristiwa(
-                "🔔 Segel Holy di tengah peta mulai " +
-                    "retak… bangunan suci itu terbuka " +
-                    "±100 detik lagi!"
+                "🔔 Segel LOST KINGDOM di tengah " +
+                    "peta mulai retak… Takhta Raja " +
+                    "terbuka ±100 detik lagi!"
             )
         }
         if (!holyDiumumkan && holyTerbuka()) {
             holyDiumumkan = true
             catatPeristiwa(
-                "✨ HOLY TERBUKA! Bangunan suci di " +
-                    "tengah peta kini bisa direbut — " +
-                    "pemiliknya diberkati (serang " +
+                "👑 LOST KINGDOM TERBUKA! Takhta " +
+                    "Raja di tengah peta kini bisa " +
+                    "direbut — penguasanya menjadi " +
+                    "RAJA KD ini dan diberkati (serang " +
                     "+20%, HP +20%, kecepatan +15%) " +
                     "selama menguasainya!"
             )
@@ -3244,7 +3344,7 @@ class SimDunia {
      *  berada di lapangan. */
     fun pemainSerangHoly(): String? {
         if (!holyTerbuka()) {
-            return "Holy masih tersegel (terbuka " +
+            return "Lost Kingdom masih tersegel (terbuka " +
                 "setelah 1 jam permainan)"
         }
         val pemain = pemainKubu()
@@ -3276,8 +3376,13 @@ class SimDunia {
             .take(JUMLAH_PENDIRI_KLAN)
         for (p in pendiri) {
             p.klanId = p.indeks + 1
+            pemimpinKlanMap[p.klanId] = p.indeks
             namaKlan[p.klanId] =
-                "Klan " + p.nama.substringAfterLast(' ')
+                if (p.pemain) {
+                    "Klan Pasukanmu"
+                } else {
+                    "Klan " + p.nama.substringAfterLast(' ')
+                }
         }
         catatPeristiwa(
             "👑 ERA KLAN DIMULAI! 10 kerajaan terkuat " +
@@ -3350,15 +3455,57 @@ class SimDunia {
 
     /** Pemain keluar dari klannya (bukan pemimpin).
      *  Null = berhasil. */
+    /** Keluar klan (v8.0, BEBAS keluar masuk —
+     *  perintah pengguna): siapa pun boleh
+     *  keluar kapan pun. Pemimpin yang keluar
+     *  menyerahkan kepemimpinan ke anggota
+     *  terkuat yang tersisa; klan tanpa anggota
+     *  bubar. Mengembalikan kubu pemimpin baru
+     *  (atau null). */
+    fun keluarKlanUmum(kubu: Kubu): Kubu? {
+        val klanId = kubu.klanId
+        if (klanId == 0) return null
+        val adalahPemimpin = pemimpinKah(kubu)
+        kubu.klanId = 0
+        if (!adalahPemimpin) return null
+        val sisa = anggotaKlan(klanId)
+        if (sisa.isEmpty()) {
+            namaKlan.remove(klanId)
+            pemimpinKlanMap.remove(klanId)
+            return null
+        }
+        val baru = sisa.maxByOrNull { powerKubu(it) }!!
+        pemimpinKlanMap[klanId] = baru.indeks
+        catatPeristiwa(
+            "👑 " + baru.nama + " kini memimpin " +
+                namaKlanDari(klanId) + "!"
+        )
+        return baru
+    }
+
     fun pemainKeluarKlan(): String? {
         val pemain = pemainKubu()
         if (pemain.klanId == 0) return "Kamu tidak berklan"
-        if (pemimpinKah(pemain)) {
-            return "Pemimpin tidak bisa meninggalkan klannya"
-        }
         val nama = namaKlanDari(pemain.klanId)
-        pemain.klanId = 0
+        keluarKlanUmum(pemain)
         catatPeristiwa("🚪 Kau keluar dari $nama")
+        return null
+    }
+
+    /** Pemain bergabung ke klan MANA PUN yang
+     *  belum penuh TANPA undangan (v8.0, bebas
+     *  keluar masuk). Null = berhasil. */
+    fun pemainGabungKlanBebas(klanId: Int): String? {
+        val pemain = pemainKubu()
+        if (!eraKlanDimulai) return "Era Klan belum dimulai"
+        if (pemain.klanId != 0) {
+            return "Kamu sudah berklan — keluar dulu"
+        }
+        if (klanId !in namaKlan) return "Klan itu sudah bubar"
+        if (anggotaKlan(klanId).size >= MAKS_ANGGOTA_KLAN) {
+            return "Klan itu sudah penuh (maks 10)"
+        }
+        gabungKlan(pemain, klanId)
         return null
     }
 
@@ -3502,7 +3649,7 @@ class SimDunia {
      * (bug yang dilaporkan pengguna, v4.4).
      */
     fun konvoiUntukLabel(): List<UnitKonvoi> =
-        konvois.sortedByDescending {
+        konvois.toList().sortedByDescending {
             (if (it.dari.pemain ||
                 it.tujuan.kubu.pemain
             ) {
@@ -3524,7 +3671,7 @@ class SimDunia {
     /** Rombongan tambang berlabel (maks 4): milik
      *  pemain lebih dulu, lalu isi saku terbesar. */
     fun tambangUntukLabel(): List<PasukanTambang> =
-        pasukanTambangs.sortedByDescending {
+        pasukanTambangs.toList().sortedByDescending {
             (if (it.pemilik.pemain) 1_000_000L else 0L) +
                 it.sakuBulat()
         }.take(4)
@@ -4872,9 +5019,11 @@ class SimDunia {
                         }
                     }
                     catatPeristiwa(
-                        "✨ HOLY DIREBUT " +
+                        "👑 TAKHTA RAJA DIREBUT " +
                             pemenang.kubu.nama +
-                            "! Pasukannya kini diberkati: " +
+                            " — ia kini RAJA KD " +
+                            NOMOR_KD + "! Pasukannya " +
+                            "diberkati: " +
                             "serang +20%, HP +20%, " +
                             "kecepatan +15%, +🪙 " +
                             MesinPerang.formatAngka(
@@ -5763,7 +5912,15 @@ class SimDunia {
             GAYA_LICIK -> 0.7
             else -> 1.0
         }
-        val faktorKepungTotal = faktorKepung
+        // Pasca-era klan (v8.0, keluhan pengguna:
+        // penyerangan terlalu barbar): ambang
+        // kepung DIPERKETAT 25% — bot hanya
+        // mengepung kastil yang jelas lebih lemah,
+        // dan tiap bot berjedah ±2 menit antar
+        // perintah kepung baru. Perang antar klan
+        // tetap ada, tapi tak lagi tanpa henti.
+        val faktorKepungTotal = faktorKepung *
+            if (eraKlanDimulai) 0.75 else 1.0
         val kerajaanMangsa = kubus
             .filter {
                 it !== kubu && !it.kerajaan.hancur &&
@@ -5778,9 +5935,13 @@ class SimDunia {
             .minByOrNull {
                 poolPertahananTotal(it)
             }
-        if (kerajaanMangsa != null) {
+        if (kerajaanMangsa != null &&
+            (!eraKlanDimulai ||
+                tick - kubu.tikKepungTerakhir > 3_600L)
+        ) {
             p.sasaranKerajaan = kerajaanMangsa
             p.sasaranPasukan = null
+            kubu.tikKepungTerakhir = tick
             return
         }
         // Berkelana.
@@ -5838,6 +5999,43 @@ class SimDunia {
                     gabungKlan(kubu, undangan)
                 } else {
                     undanganBot.remove(kubu.indeks)
+                }
+            }
+            // Bebas keluar masuk (v8.0): bot tanpa
+            // klan kadang langsung bergabung ke
+            // klan terkuat yang belum penuh, tanpa
+            // menunggu undangan; anggota klan yang
+            // jauh lebih lemah kadang PINDAH ke
+            // klan terkuat.
+            if (kubu.klanId == 0 && undangan == null &&
+                Random.nextFloat() < 0.25f
+            ) {
+                val tujuan = namaKlan.keys
+                    .filter {
+                        anggotaKlan(it).size <
+                            MAKS_ANGGOTA_KLAN
+                    }
+                    .maxByOrNull { powerKlan(it) }
+                if (tujuan != null) {
+                    gabungKlan(kubu, tujuan)
+                }
+            } else if (kubu.klanId != 0 &&
+                !pemimpinKah(kubu) &&
+                Random.nextFloat() < 0.08f
+            ) {
+                val terkuat = namaKlan.keys
+                    .filter {
+                        it != kubu.klanId &&
+                            anggotaKlan(it).size <
+                            MAKS_ANGGOTA_KLAN
+                    }
+                    .maxByOrNull { powerKlan(it) }
+                if (terkuat != null &&
+                    powerKlan(terkuat) >
+                    powerKlan(kubu.klanId) * 2L
+                ) {
+                    keluarKlanUmum(kubu)
+                    gabungKlan(kubu, terkuat)
                 }
             }
         }

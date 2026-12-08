@@ -149,7 +149,7 @@ class MainActivity : AndroidApplication() {
             .setTitle("📖 Cara Bermain")
             .setMessage(
                 "Setiap pihak punya 🏰 KERAJAAN sendiri di peta " +
-                    "luas berisi 50 kerajaan. SEMUA saling serang — " +
+                    "luas KD 1945 berisi 100 kerajaan. SEMUA saling serang — " +
                     "tak ada teman.\n\n" +
                     "🖐️ SERET dari pasukanmu untuk bergerak. Seret " +
                     "tanah kosong untuk menggeser peta, cubit " +
@@ -203,16 +203,18 @@ class MainActivity : AndroidApplication() {
                     "pasukannya menyerang orang lain). " +
                     "Separuh hartanya dijarah penyerang " +
                     "sebagai harga kekalahan.\n\n" +
-                    "✨ HOLY: di tengah peta berdiri " +
-                    "bangunan suci yang TERSEGEL selama " +
-                    "1 jam pertama. Sesudahnya semua " +
-                    "klan & kerajaan memperebutkannya: " +
-                    "ketuk Holy untuk mengirim pasukanmu " +
-                    "merebutnya. Pemiliknya diberkati " +
-                    "PERMANEN selama menguasainya: " +
-                    "serang +20%, HP +20%, kecepatan " +
-                    "+15%, +25 emas per tik, dan 50 rb " +
-                    "emas seketika saat merebut.\n\n" +
+                    "👑 LOST KINGDOM: di tengah peta " +
+                    "KD 1945 berdiri Takhta Raja yang " +
+                    "TERSEGEL selama 1 jam pertama. " +
+                    "Sesudahnya semua klan & kerajaan " +
+                    "memperebutkannya: ketuk takhtanya " +
+                    "untuk mengirim pasukanmu merebut. " +
+                    "Penguasanya menjadi RAJA KD ini " +
+                    "dan diberkati PERMANEN selama " +
+                    "menguasainya: serang +20%, HP " +
+                    "+20%, kecepatan +15%, +25 emas " +
+                    "per tik, dan 50 rb emas seketika " +
+                    "saat merebut.\n\n" +
                     "🏥 RUMAH SAKIT: korban bertarung di " +
                     "lapangan tidak mati — mereka masuk " +
                     "rumah sakit (menyerang kerajaan: separuh " +
@@ -262,10 +264,14 @@ class MainActivity : AndroidApplication() {
                     "MENDIRIKAN klan dan jadi pemimpinnya, " +
                     "lalu mengundang kerajaan di bawahnya " +
                     "bergabung (maks 10 kerajaan per " +
-                    "klan). Di luar 10 besar kamu HANYA " +
-                    "bisa gabung bila DIUNDANG: undangan " +
-                    "muncul sebagai pemberitahuan di " +
-                    "layar & di menu 🛡️ Klan. Sesama " +
+                    "klan). Kini BEBAS keluar masuk " +
+                    "(v8.0): gabung langsung klan mana " +
+                    "pun yang belum penuh dari menu " +
+                    "🛡️ Klan — undangan tetap ada, tapi " +
+                    "tak lagi wajib. Keluar pun bebas " +
+                    "kapan pun; pemimpin yang keluar " +
+                    "menyerahkan kepemimpinan ke " +
+                    "anggota terkuat. Sesama " +
                     "anggota klan adalah SEKUTU: tidak " +
                     "bisa saling serang, bisa kirim " +
                     "emas/bantuan, menumpang bertahan & " +
