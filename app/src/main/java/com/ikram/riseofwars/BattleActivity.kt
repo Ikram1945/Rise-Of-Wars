@@ -1709,6 +1709,29 @@ class BattleActivity : AndroidApplication() {
         return aksi
     }
 
+    /** Status rally yang sedang melibatkan
+     *  pemain (v8.4): target, fase & kekuatannya
+     *  — ditampilkan agar tombol rally tidak
+     *  lagi "hilang" tanpa penjelasan saat
+     *  pemain sedang terlibat rally lain. */
+    private fun teksStatusRallyPemain(): String {
+        val sim = game.sim
+        val r = sim.rallyMelibatkan(sim.pemainKubu())
+            ?: return "Tidak ada rally berjalan"
+        val fase = when {
+            !r.meluncur ->
+                "sedang dibentuk (⏳ " +
+                    (r.tikSisa * 33 / 1000)
+                        .coerceAtLeast(0) + " dtk)"
+            r.bertarungSisa > 0 -> "sedang BERTARUNG"
+            else -> "sedang meluncur ke target"
+        }
+        return "🚩 Rally ke " + r.namaTarget() +
+            " (" + MesinPerang.formatAngka(r.kolam) +
+            " prajurit) — " + fase +
+            ". Satu rally dalam satu waktu."
+    }
+
     private fun segarkanPanel() {
         if (menuIndeksPasukan >= 0) {
             segarkanPanelPasukan()
@@ -1915,7 +1938,14 @@ class BattleActivity : AndroidApplication() {
                             menuModeJumlah = 5
                             segarkanPanel()
                         }
-                    else -> aturTombolMenu(btnMenuB, null, null)
+                    else ->
+                        aturTombolMenu(
+                            btnMenuB, "🚩 Rally Berjalan"
+                        ) {
+                            kabarToast(
+                                teksStatusRallyPemain()
+                            )
+                        }
                 }
                 aksiMenuC = aturTombolMenu(btnMenuC, null, null)
             }
@@ -2054,7 +2084,14 @@ class BattleActivity : AndroidApplication() {
                             menuModeJumlah = 4
                             segarkanPanel()
                         }
-                    else -> aturTombolMenu(btnMenuA, null, null)
+                    else ->
+                        aturTombolMenu(
+                            btnMenuA, "🚩 Rally Berjalan"
+                        ) {
+                            kabarToast(
+                                teksStatusRallyPemain()
+                            )
+                        }
                 }
                 // Sistem klan (v6.0): aliansi hanya
                 // lewat klan — tak ada tombol minta

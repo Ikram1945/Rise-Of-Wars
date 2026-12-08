@@ -151,6 +151,18 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.4 (RISE-WARS-V8.4, koreksi pengguna
+ * dari tangkapan layar): (1) panel melayang
+ * kiri bawah (kerajaan/pasukan/latih/
+ * tambang) dinaikkan — margin bawah 64dp —
+ * agar tidak menutupi ikon 🏠. (2) Tombol
+ * rally tidak lagi HILANG diam-diam saat
+ * pemain sedang terlibat rally lain (dulu
+ * tombol lenyap total selama rally berjalan
+ * — bisa 10+ menit saat mengepung kastil
+ * jauh): kini tampil "🚩 Rally Berjalan"
+ * yang menunjukkan target, fase & kekuatan
+ * rally yang sedang berjalan.
  * v8.3 (RISE-WARS-V8.3, perintah pengguna):
  * (1) KONVOI ANTI-SPAM — bot berjedah
  * ±3 menit antar konvoi (JEDA_KONVOI_BOT)
