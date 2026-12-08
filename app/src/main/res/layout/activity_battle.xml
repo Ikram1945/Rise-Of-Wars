@@ -1092,6 +1092,52 @@
         </ScrollView>
     </LinearLayout>
 
+    <!-- Panel HOLY (v7.0): bangunan suci di tengah
+         peta — status, pemilik, buff & tombol rebut. -->
+    <LinearLayout
+        android:id="@+id/panelHoly"
+        android:layout_width="300dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="10dp"
+        android:layout_marginBottom="86dp"
+        android:background="@drawable/bg_panel_wars"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvHolyJudul"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="✨ HOLY"
+            android:textColor="#FFE082"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvHolyInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnHolySerang"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:text="⚔️ Kirim Pasukan Merebut Holy" />
+
+        <Button
+            android:id="@+id/btnHolyTutup"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="6dp"
+            android:text="✖ Tutup" />
+    </LinearLayout>
+
     <!-- Panel KLAN (v6.0): status klan pemain,
          anggota, undangan masuk & undangan keluar. -->
     <LinearLayout

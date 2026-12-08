@@ -151,6 +151,26 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v7.0 (RISE-WARS-V7.0, rombakan pengguna):
+ * event pengkhianatan DIHAPUS — Masa Perang
+ * Berbahaya & Zaman Kacau hilang, klan tidak
+ * pernah dibubarkan paksa. AWAL permainan kini
+ * FASE PEMBANGUNAN (bot fokus membangun &
+ * menambang, tak menyerang lebih dulu). KETUA
+ * klan berkelebihan: pendapatan pasif x2 +
+ * upeti 5% hasil tambang anggota. Di tengah
+ * peta berdiri HOLY: tersegel 1 jam, lalu
+ * diperebutkan semua klan — pemiliknya
+ * diberkati permanen selama menguasainya
+ * (serang +20%, HP +20%, kecepatan +15%,
+ * +25 emas/tik, 50 rb saat merebut). TIDAK
+ * ADA kerajaan musnah: benteng HP 0 TELEPORT
+ * ke tempat jauh, HP pulih, PERISAI 10 menit
+ * (tak bisa diserang; runtuh bila pasukannya
+ * menyerang; pasukannya di luar tetap bisa
+ * diserang) — permainan berjalan terus tanpa
+ * eliminasi. Tambang: maks 5 rombongan per
+ * kerajaan (dulu 1).
  * v6.0 (RISE-WARS-V6.0, rombakan pengguna):
  * SISTEM KLAN menggantikan aliansi berpasangan
  * (maks 3) — POWER = total attack pasukan
@@ -387,8 +407,44 @@ class SimDunia {
         const val REGEN_HP_TICK = 60L
 
         /** ERA KLAN (v6.0): klan dibentuk di
-         *  menit ke-10 permainan (±18.200 tik). */
+         *  menit ke-10 permainan (±18.200 tik).
+         *  Sebelum tik ini permainan berada di
+         *  FASE PEMBANGUNAN (v7.0): bot sibuk
+         *  membangun & mengumpulkan sumber daya,
+         *  tidak menyerang lebih dulu. */
         const val TIK_ERA_KLAN = 18_200L
+
+        /** HOLY (v7.0): bangunan suci di tengah
+         *  peta terbuka sesudah 1 jam permainan
+         *  (±109.000 tik). */
+        const val TIK_HOLY_TERBUKA = 109_000L
+
+        /** HP bangunan Holy. */
+        const val HOLY_HP_MAKS = 1_000_000L
+
+        /** Kolam pertahanan dasar Holy. */
+        const val HOLY_POOL_DASAR = 50_000L
+
+        /** Emas per tik kerusakan untuk pemilik
+         *  Holy (dari persembahan di dalamnya). */
+        const val HOLY_EMAS_PER_TICK = 25L
+
+        /** Hadiah emas seketika saat merebut Holy. */
+        const val HOLY_EMAS_REBUT = 50_000L
+
+        /** Buff pemilik Holy (v7.0): serang x1,20,
+         *  kerusakan diterima x0,83 (±HP +20%),
+         *  kecepatan gerak x1,15. */
+        const val BUFF_HOLY_SERANG = 1.2f
+        const val BUFF_HOLY_TERIMA = 0.83f
+        const val BUFF_HOLY_CEPAT = 1.15f
+
+        /** Lama perisai sesudah teleport (10 mnt). */
+        const val TIK_PERISAI = 18_200L
+
+        /** Maks rombongan tambang per kerajaan
+         *  (v7.0: naik dari 1 menjadi 5). */
+        const val MAKS_ROMBONGAN_TAMBANG = 5
 
         /** Kerajaan pendiri klan: 10 teratas power. */
         const val JUMLAH_PENDIRI_KLAN = 10
@@ -431,25 +487,11 @@ class SimDunia {
         const val MIN_GARNISUN_KONVOI = 500L
         const val GARNISUN_MAKS_REKRUT = 150_000L
 
-        /**
-         * ZAMAN KACAU: mulai tik ini rekrutmen berhenti dan
-         * HP semua kerajaan meluruh sendiri — jaminan
-         * perang selalu berakhir (maks ±50 menit), dan
-         * tekanan penutup untuk kubu yang berlindung terus.
-         */
-        const val TIK_ZAMAN_KACAU = 45_000L
-
-        /**
-         * MASA PERANG BERBAHAYA (v5.7, fitur
-         * pengguna): pertempuran yang berjalan
-         * sampai tik ini mengakhiri MASA DAMAI —
-         * pemberontakan pecah (semua aliansi
-         * bubar) dan semua kerajaan bertarung
-         * jauh lebih agresif; di Zaman Kacau
-         * agresinya naik sekali lagi.
-         */
-        const val TIK_PERANG_BERBAHAYA = 30_000L
-        const val LURUH_HP_KACAU = 120L
+        // CATATAN v7.0: event ZAMAN KACAU dan MASA
+        // PERANG BERBAHAYA (pemberontakan) DIHAPUS
+        // atas perintah pengguna — tak ada lagi
+        // pengkhianatan/pembubaran klan paksa dan
+        // tak ada peluruhan HP penutup permainan.
         const val TICK_DAMAGE = 6
         const val HIDUP = 0
         const val JATUH = 1
@@ -483,6 +525,9 @@ class SimDunia {
         var sasaranPasukan: PasukanLapangan? = null
         var sasaranKerajaan: Kerajaan? = null
 
+        /** Sedang diperintah menyerang HOLY (v7.0). */
+        var sasaranHoly: Boolean = false
+
         /** Perintah BARIS MASUK (v4.2): kerajaan kawan yang
          *  sedang dituju untuk dimasuki — pasukan berjalan
          *  sendiri ke sana dan masuk begitu tiba, walau
@@ -504,8 +549,14 @@ class SimDunia {
 
     class Kerajaan(
         val kubu: Kubu,
-        val x: Float, val y: Float
+        var x: Float, var y: Float
     ) {
+        /** Perisai aktif sampai tik ini (v7.0):
+         *  sesudah benteng teleport, kerajaan tak
+         *  bisa diserang selama 10 menit — tapi
+         *  perisainya runtuh bila pasukannya
+         *  menyerang pihak lain. */
+        var perisaiSampai: Long = 0L
         var hp: Long = HP_KERAJAAN
         var garnisun: Long = 0L
 
@@ -723,6 +774,10 @@ class SimDunia {
 
         /** Tik terakhir kubu ini membentuk rally. */
         var tikRallyTerakhir: Long = -100_000L
+
+        /** Tik terakhir bot ini diperintah ke
+         *  Holy (jeda AI Holy, v7.0). */
+        var tikHolyTerakhir: Long = -100_000L
 
         /** ID klan (v6.0): 0 = tidak berklan;
          *  selain itu = indeks pendiri + 1. */
@@ -1117,7 +1172,8 @@ class SimDunia {
         val kerajaanMusuh = kubus
             .filter {
                 it !== kubu && !it.kerajaan.hancur &&
-                    !beraliansi(kubu, it)
+                    !beraliansi(kubu, it) &&
+                    !perisaiAktif(it)
             }
             .map { it.kerajaan }
             .minByOrNull { hypot(it.x - x, it.y - y) }
@@ -1384,9 +1440,8 @@ class SimDunia {
         if (tick % TICK_DAMAGE == 0L) {
             terapkanDamage(terlibat)
             rekrutmen()
-            luruhZamanKacau()
             periksaEraKlan()
-            periksaPerangBerbahaya()
+            periksaHoly()
         }
         keputusanAI()
         for (kubu in kubus) {
@@ -1722,6 +1777,9 @@ class SimDunia {
                 .append(nama.replace("|", "/"))
                 .append('\n')
         }
+        sb.append("HOLY|").append(holyHp)
+            .append('|').append(holyPemilikIndeks)
+            .append('\n')
         sb.append("PERISTIWA|").append(nomorPeristiwa)
             .append('|')
             .append(
@@ -1756,6 +1814,9 @@ class SimDunia {
                 .append('|').append(k.garnisunKuda)
                 .append('|').append(k.antreanLatihKuda)
                 .append('|').append(k.akumLatihKuda)
+                .append('|').append(k.x)
+                .append('|').append(k.y)
+                .append('|').append(k.perisaiSampai)
                 .append('\n')
             for (g in k.tamu) {
                 sb.append("TAMU|").append(kubu.indeks)
@@ -1875,6 +1936,8 @@ class SimDunia {
         var perangBaru = false
         var eraKlanBaru = false
         val namaKlanBaru = mutableMapOf<Int, String>()
+        var holyHpBaru = HOLY_HP_MAKS
+        var holyPemilikBaru = -1
         var totalAwalBaru = totalAwalSemua
         val dataPasukan =
             mutableListOf<List<String>>()
@@ -1891,7 +1954,14 @@ class SimDunia {
                     "PERANG" -> perangBaru = f[1] == "1"
                     "KLANERA" -> eraKlanBaru = f[1] == "1"
                     "KLAN" -> namaKlanBaru[f[1].toInt()] =
-                        f.getOrNull(2) ?: "" 
+                        f.getOrNull(2) ?: ""
+                    "HOLY" -> {
+                        holyHpBaru =
+                            f.getOrNull(1)?.toLong()
+                                ?: HOLY_HP_MAKS
+                        holyPemilikBaru =
+                            f.getOrNull(2)?.toInt() ?: -1
+                    }
                     "TOTALAWAL" ->
                         totalAwalBaru = f[1].toLong()
                     "PERISTIWA" -> {
@@ -1931,6 +2001,10 @@ class SimDunia {
                             f.getOrNull(10)?.toLong() ?: 0L
                         k.akumLatihKuda =
                             f.getOrNull(11)?.toFloat() ?: 0f
+                        k.x = f.getOrNull(12)?.toFloat() ?: k.x
+                        k.y = f.getOrNull(13)?.toFloat() ?: k.y
+                        k.perisaiSampai =
+                            f.getOrNull(14)?.toLong() ?: 0L
                         k.tamu.clear()
                     }
                     "TAMU" -> dataTamu.add(f)
@@ -1949,6 +2023,8 @@ class SimDunia {
         peringatanPerang = perangBaru
         eraKlanDimulai = eraKlanBaru
         peringatanKlan = eraKlanBaru
+        holyHp = holyHpBaru
+        holyPemilikIndeks = holyPemilikBaru
         namaKlan.clear()
         namaKlan.putAll(namaKlanBaru)
         undanganPemain.clear()
@@ -2113,6 +2189,14 @@ class SimDunia {
     fun rombonganTambang(kubu: Kubu): PasukanTambang? =
         pasukanTambangs.firstOrNull { it.pemilik === kubu }
 
+    /** Semua rombongan tambang satu kubu (v7.0:
+     *  satu kerajaan boleh menambang di sampai
+     *  LIMA tempat sekaligus). */
+    fun rombonganTambangSemua(
+        kubu: Kubu
+    ): List<PasukanTambang> =
+        pasukanTambangs.filter { it.pemilik === kubu }
+
     /** Penguasa sebuah tambang (v5.8, aturan
      *  pengguna): HANYA SATU rombongan boleh
      *  menambang di satu tambang — yang pertama
@@ -2157,7 +2241,22 @@ class SimDunia {
     ): Boolean {
         val k = kubu.kerajaan
         if (k.hancur || jumlah < 1_000L) return false
-        if (rombonganTambang(kubu) != null) return false
+        // Maks 5 rombongan per kerajaan (v7.0), dan
+        // tak boleh dua rombongan ke tambang yang
+        // sama (satu tambang tetap eksklusif).
+        if (rombonganTambangSemua(kubu).size >=
+            MAKS_ROMBONGAN_TAMBANG
+        ) {
+            return false
+        }
+        if (pasukanTambangs.any {
+                it.pemilik === kubu &&
+                    it.tambang === tambang &&
+                    it.status != TAMBANG_PULANG
+            }
+        ) {
+            return false
+        }
         if (k.garnisun < jumlah) return false
         k.garnisun -= jumlah
         pasukanTambangs.add(
@@ -2180,9 +2279,19 @@ class SimDunia {
         val t = tambangs.getOrNull(indeksTambang)
             ?: return "Tambang tidak ditemukan"
         val pemain = pemainKubu()
-        if (rombonganTambang(pemain) != null) {
-            return "Rombongan tambangmu masih di luar " +
-                "(maks 1 rombongan)"
+        if (rombonganTambangSemua(pemain).size >=
+            MAKS_ROMBONGAN_TAMBANG
+        ) {
+            return "Rombongan tambangmu sudah 5 " +
+                "(maks 5 rombongan)"
+        }
+        if (pasukanTambangs.any {
+                it.pemilik === pemain && it.tambang === t &&
+                    it.status != TAMBANG_PULANG
+            }
+        ) {
+            return "Rombonganmu sudah menuju / bekerja " +
+                "di tambang ini"
         }
         if (pemain.kerajaan.garnisun < jumlah) {
             return "Garnisunmu kurang dari " +
@@ -2312,7 +2421,23 @@ class SimDunia {
                     val jarak = hypot(dx, dy)
                     if (jarak < JARAK_SAMPAI_KONVOI) {
                         val hasil = pt.sakuBulat()
-                        pt.pemilik.emas += hasil
+                        // Upeti ketua klan (v7.0):
+                        // 5% hasil tambang anggota
+                        // mengalir ke kas ketuanya.
+                        var upeti = 0L
+                        val klanPt = pt.pemilik.klanId
+                        if (klanPt != 0 &&
+                            !pemimpinKah(pt.pemilik)
+                        ) {
+                            val ketua = pemimpinKlan(klanPt)
+                            if (ketua != null &&
+                                !ketua.kerajaan.hancur
+                            ) {
+                                upeti = hasil * 5L / 100L
+                                ketua.emas += upeti
+                            }
+                        }
+                        pt.pemilik.emas += hasil - upeti
                         rumah.garnisun += pt.kolam
                         if (pt.pemilik.pemain) {
                             catatPeristiwa(
@@ -2402,6 +2527,36 @@ class SimDunia {
     /** Peringatan era klan sudah disiarkan? */
     private var peringatanKlan = false
 
+    /** Pengumuman Holy sudah disampaikan (v7.0). */
+    private var peringatanHoly = false
+    private var holyDiumumkan = false
+
+    /** HP Holy saat ini (v7.0). */
+    var holyHp: Long = HOLY_HP_MAKS
+
+    /** Indeks kubu pemilik Holy; -1 = belum ada. */
+    var holyPemilikIndeks: Int = -1
+
+    /** Posisi Holy: tepat di tengah peta. */
+    val holyX: Float = DUNIA / 2f
+    val holyY: Float = DUNIA / 2f
+
+    /** Pemilik Holy saat ini (null = netral). */
+    fun holyPemilik(): Kubu? =
+        kubus.getOrNull(holyPemilikIndeks)
+
+    /** Holy sudah terbuka untuk diperebutkan? */
+    fun holyTerbuka(): Boolean = tick >= TIK_HOLY_TERBUKA
+
+    /** Kerajaan ini dilindungi perisai? */
+    fun perisaiAktif(kubu: Kubu): Boolean =
+        tick < kubu.kerajaan.perisaiSampai
+
+    /** Fase pembangunan awal (v7.0): sebelum era
+     *  klan, bot fokus membangun & menambang. */
+    val fasePembangunan: Boolean
+        get() = tick < TIK_ERA_KLAN
+
     /** Nomor urut rally terakhir yang dibentuk. */
     private var nomorRallyTerakhir: Int = 0
 
@@ -2423,7 +2578,9 @@ class SimDunia {
         kubu.pasukanKuda?.let { kav += it.kolam }
         inf += kubu.kerajaan.garnisun
         kav += kubu.kerajaan.garnisunKuda
-        rombonganTambang(kubu)?.let { inf += it.kolam }
+        for (pt in rombonganTambangSemua(kubu)) {
+            inf += pt.kolam
+        }
         kubu.kontingen?.let {
             if (it.berkuda) kav += it.kolam else inf += it.kolam
         }
@@ -2585,8 +2742,66 @@ class SimDunia {
      *  kerajaan ber-POWER tertinggi mendirikan
      *  klannya masing-masing. Dipanggil berkala
      *  dari langkah inti seperti event lainnya. */
+    /** Pembukaan HOLY (v7.0): peringatan ±100
+     *  detik sebelum jam pertama berakhir, lalu
+     *  pengumuman saat wilayah tengah terbuka. */
+    private fun periksaHoly() {
+        if (!peringatanHoly &&
+            tick >= TIK_HOLY_TERBUKA - 3_000L
+        ) {
+            peringatanHoly = true
+            catatPeristiwa(
+                "🔔 Segel Holy di tengah peta mulai " +
+                    "retak… bangunan suci itu terbuka " +
+                    "±100 detik lagi!"
+            )
+        }
+        if (!holyDiumumkan && holyTerbuka()) {
+            holyDiumumkan = true
+            catatPeristiwa(
+                "✨ HOLY TERBUKA! Bangunan suci di " +
+                    "tengah peta kini bisa direbut — " +
+                    "pemiliknya diberkati (serang " +
+                    "+20%, HP +20%, kecepatan +15%) " +
+                    "selama menguasainya!"
+            )
+        }
+    }
+
+    /** Perintah menyerang Holy untuk satu pasukan
+     *  (dipakai pemain lewat panel & AI bot). */
+    fun perintahSerangHoly(p: PasukanLapangan) {
+        p.mauMasuk = null
+        p.sasaranPasukan = null
+        p.sasaranKerajaan = null
+        p.sasaranHoly = true
+        p.targetX = holyX
+        p.targetY = holyY
+        p.punyaTarget = true
+    }
+
+    /** Pemain memerintahkan pasukannya merebut
+     *  Holy; teks gagal atau null. Infantri
+     *  didahulukan, kavaleri bila infantri tak
+     *  berada di lapangan. */
+    fun pemainSerangHoly(): String? {
+        if (!holyTerbuka()) {
+            return "Holy masih tersegel (terbuka " +
+                "setelah 1 jam permainan)"
+        }
+        val pemain = pemainKubu()
+        if (holyPemilik() === pemain) {
+            return "Holy sudah milikmu — pertahankan!"
+        }
+        val p = pemain.pasukan ?: pemain.pasukanKuda
+            ?: return "Kerahkan dulu pasukanmu " +
+                "keluar kerajaan"
+        perintahSerangHoly(p)
+        return null
+    }
+
     private fun periksaEraKlan() {
-        if (eraKlanDimulai || masaPerangBerbahaya) return
+        if (eraKlanDimulai) return
         if (!peringatanKlan &&
             tick >= TIK_ERA_KLAN - 3_000L
         ) {
@@ -2873,6 +3088,11 @@ class SimDunia {
             return null
         }
         if (targetKerajaan != null && targetKerajaan.hancur) {
+            return null
+        }
+        if (targetKerajaan != null &&
+            perisaiAktif(targetKerajaan.kubu)
+        ) {
             return null
         }
         val tp = targetKubuPasukan?.pasukan
@@ -3430,6 +3650,25 @@ class SimDunia {
      * (PasukanLapangan dan/atau Kerajaan musuh). Sekalian
      * menandai kerajaan yang sedang diserang.
      */
+    /** Pengali SERANG buff Holy (v7.0): pemilik
+     *  Holy menyerang 20% lebih keras. */
+    private fun multBuffHoly(kubu: Kubu): Float =
+        if (holyPemilik() === kubu) BUFF_HOLY_SERANG
+        else 1f
+
+    /** Perisai (v7.0): kerajaan berperisai yang
+     *  pasukannya MENYERANG pihak lain kehilangan
+     *  perisainya seketika. */
+    private fun periksaPerisaiPenyerang(kubu: Kubu) {
+        if (perisaiAktif(kubu)) {
+            kubu.kerajaan.perisaiSampai = 0L
+            catatPeristiwa(
+                "🛡️💥 Perisai " + kubu.nama +
+                    " runtuh — pasukannya menyerang!"
+            )
+        }
+    }
+
     private fun hitungKeterlibatan():
         Map<PasukanLapangan, List<Any>> {
         val hasil = mutableMapOf<PasukanLapangan, MutableList<Any>>()
@@ -3454,6 +3693,10 @@ class SimDunia {
                     continue
                 }
                 if (beraliansi(a.kubu, kubu)) continue
+                // Perisai (v7.0): kerajaan berperisai
+                // TIDAK bisa diserang — pengepungan
+                // padanya tidak terjadi sama sekali.
+                if (perisaiAktif(kubu)) continue
                 val k = kubu.kerajaan
                 if (hypot(a.x - k.x, a.y - k.y) < JANGKAUAN_KERAJAAN) {
                     hasil[a]?.add(k)
@@ -3521,6 +3764,28 @@ class SimDunia {
                     p.punyaTarget = true
                 }
             }
+            if (p.sasaranHoly) {
+                val pemilikH = holyPemilik()
+                if (!holyTerbuka() ||
+                    pemilikH === kubu ||
+                    (pemilikH != null &&
+                        beraliansi(kubu, pemilikH))
+                ) {
+                    p.sasaranHoly = false
+                    p.punyaTarget = false
+                } else {
+                    p.targetX = holyX
+                    p.targetY = holyY
+                    p.punyaTarget = true
+                    // Berhenti di tepi jangkauan
+                    // serang Holy.
+                    if (hypot(p.x - holyX, p.y - holyY) <
+                        JANGKAUAN_KERAJAAN - 12f
+                    ) {
+                        p.punyaTarget = false
+                    }
+                }
+            }
             val sk = p.sasaranKerajaan
             if (sk != null) {
                 if (sk.hancur) {
@@ -3564,7 +3829,14 @@ class SimDunia {
                 p.kabur -> 3.2f
                 p.kubu.pemain -> 3.0f
                 else -> 2.7f
-            } * if (p.berkuda) 1.6f else 1f
+            } * if (p.berkuda) 1.6f else 1f *
+                // Buff Holy (v7.0): +15% kecepatan
+                // gerak pemilik Holy.
+                if (holyPemilik() === p.kubu) {
+                    BUFF_HOLY_CEPAT
+                } else {
+                    1f
+                }
             // Sedang baris masuk: kecepatan PENUH walau
             // bertarung — mundur ke dalam kota didahulukan.
             val kecepatan =
@@ -3662,9 +3934,12 @@ class SimDunia {
                 if (p.bonusSisa > 0) 1f + 1.2f * p.bonusAwal else 1f
             for (s in sasaran) {
                 val dmg = MesinPerang.korban(
-                    p.kolam, multMom, multAkhir, sasaran.size,
+                    p.kolam, multMom,
+                    multAkhir * multBuffHoly(p.kubu),
+                    sasaran.size,
                     Random.nextDouble(0.75, 1.25)
                 )
+                if (dmg > 0L) periksaPerisaiPenyerang(p.kubu)
                 // Statistik membunuh (v5): untuk target
                 // kerajaan, bunuhan dibatasi prajurit
                 // yang benar-benar ada di dalamnya.
@@ -3684,7 +3959,8 @@ class SimDunia {
                         deltaGarnisun[s] =
                             (deltaGarnisun[s] ?: 0L) + dmg
                         val chip = MesinPerang.damageHpKerajaan(
-                            p.kolam, multAkhir,
+                            p.kolam,
+                            multAkhir * multBuffHoly(p.kubu),
                             s.garnisun + s.tamuTotal() <= 0L,
                             Random.nextDouble(0.85, 1.15)
                         )
@@ -3725,7 +4001,9 @@ class SimDunia {
             val poolDef = poolPertahananTotal(k)
             for (a in penyerang) {
                 val dmg = MesinPerang.korban(
-                    poolDef, 1f, multAkhir, penyerang.size,
+                    poolDef, 1f,
+                    multAkhir * multBuffHoly(kubu),
+                    penyerang.size,
                     Random.nextDouble(0.75, 1.25)
                 )
                 // Statistik membunuh (v5): tembakan
@@ -3765,9 +4043,14 @@ class SimDunia {
             penyerangKonvoi[kv] = penyerang
             for (a in penyerang) {
                 val keKonvoi = MesinPerang.korban(
-                    a.kolam, 1f, multAkhir, penyerang.size,
+                    a.kolam, 1f,
+                    multAkhir * multBuffHoly(a.kubu),
+                    penyerang.size,
                     Random.nextDouble(0.75, 1.25)
                 )
+                if (keKonvoi > 0L) {
+                    periksaPerisaiPenyerang(a.kubu)
+                }
                 a.kubu.totalMembunuh += keKonvoi
                 deltaKonvoi[kv] =
                     (deltaKonvoi[kv] ?: 0L) + keKonvoi
@@ -3806,10 +4089,14 @@ class SimDunia {
             penyerangTambang[pt] = penyerang
             for (a in penyerang) {
                 val keTambang = MesinPerang.korban(
-                    a.kolam, 1f, multAkhir,
+                    a.kolam, 1f,
+                    multAkhir * multBuffHoly(a.kubu),
                     penyerang.size,
                     Random.nextDouble(0.75, 1.25)
                 )
+                if (keTambang > 0L) {
+                    periksaPerisaiPenyerang(a.kubu)
+                }
                 a.kubu.totalMembunuh += keTambang
                 deltaTambang[pt] =
                     (deltaTambang[pt] ?: 0L) + keTambang
@@ -3854,6 +4141,58 @@ class SimDunia {
                     l.pemilik.totalMembunuh += dmg
                     deltaTambang[pt] =
                         (deltaTambang[pt] ?: 0L) + dmg
+                }
+            }
+        }
+        // HOLY (v7.0): pasukan yang diperintah ke
+        // Holy & sudah dalam jangkauan serang
+        // menghajar bangunannya; Holy membalas
+        // lewat kolam pertahanannya (dasar +
+        // 10% kekuatan pemiliknya).
+        var deltaHoly = 0L
+        var penyerangHolyTerkuat: PasukanLapangan? = null
+        if (holyTerbuka()) {
+            val pemilikHoly = holyPemilik()
+            val penyerangHoly = kubus
+                .flatMap { it.semuaPasukan() }
+                .filter {
+                    !it.musnah && it.sasaranHoly &&
+                        it.kubu !== pemilikHoly &&
+                        (pemilikHoly == null ||
+                            !beraliansi(
+                                it.kubu, pemilikHoly
+                            )) &&
+                        hypot(it.x - holyX, it.y - holyY) <
+                        JANGKAUAN_KERAJAAN
+                }
+            if (penyerangHoly.isNotEmpty()) {
+                val poolHoly = HOLY_POOL_DASAR +
+                    (pemilikHoly?.let {
+                        totalKekuatan(it) / 10L
+                    } ?: 0L)
+                for (p in penyerangHoly) {
+                    val dmgBalik = MesinPerang.korban(
+                        poolHoly, 1f, multAkhir,
+                        penyerangHoly.size,
+                        Random.nextDouble(0.75, 1.25)
+                    )
+                    deltaPasukan[p] =
+                        (deltaPasukan[p] ?: 0L) + dmgBalik
+                    val dmg = MesinPerang.korban(
+                        p.kolam, 1f,
+                        multAkhir * multBuffHoly(p.kubu),
+                        1, Random.nextDouble(0.75, 1.25)
+                    )
+                    deltaHoly += dmg
+                    if (penyerangHolyTerkuat == null ||
+                        p.kolam >
+                        penyerangHolyTerkuat!!.kolam
+                    ) {
+                        penyerangHolyTerkuat = p
+                    }
+                    if (dmg > 0L) {
+                        periksaPerisaiPenyerang(p.kubu)
+                    }
                 }
             }
         }
@@ -3957,8 +4296,16 @@ class SimDunia {
             }
         }
         // Terapkan semua delta sekaligus (adil, tanpa urutan).
-        for ((p, d) in deltaPasukan) {
+        for ((p, dMentah) in deltaPasukan) {
             if (p.musnah) continue
+            // Buff Holy (v7.0): pasukan pemilik
+            // Holy menerima kerusakan lebih kecil
+            // (±HP +20%).
+            val d = if (holyPemilik() === p.kubu) {
+                (dMentah * BUFF_HOLY_TERIMA).toLong()
+            } else {
+                dMentah
+            }
             // Statistik kematian (v5): kerugian nyata.
             val hilangP = min(d, p.kolam)
             p.kubu.totalMati += hilangP
@@ -3980,8 +4327,40 @@ class SimDunia {
         }
         for ((k, d) in deltaHp) {
             if (k.hancur) continue
+            if (perisaiAktif(k.kubu)) continue
             k.hp = max(0L, k.hp - d)
-            if (k.hp == 0L) hancurkanKerajaan(k)
+            if (k.hp == 0L) runtuhkanKerajaan(k)
+        }
+        // Terapkan kerusakan Holy: HP habis =
+        // direbut penyerang terkuat yang hadir.
+        if (deltaHoly > 0L) {
+            holyHp = max(0L, holyHp - deltaHoly)
+            if (holyHp == 0L) {
+                val pemenang = penyerangHolyTerkuat
+                holyHp = HOLY_HP_MAKS
+                if (pemenang != null) {
+                    holyPemilikIndeks = pemenang.kubu.indeks
+                    pemenang.kubu.emas += HOLY_EMAS_REBUT
+                    for (kb in kubus) {
+                        for (p2 in kb.semuaPasukan()) {
+                            p2.sasaranHoly = false
+                        }
+                    }
+                    catatPeristiwa(
+                        "✨ HOLY DIREBUT " +
+                            pemenang.kubu.nama +
+                            "! Pasukannya kini diberkati: " +
+                            "serang +20%, HP +20%, " +
+                            "kecepatan +15%, +🪙 " +
+                            MesinPerang.formatAngka(
+                                HOLY_EMAS_REBUT
+                            ) + "!"
+                    )
+                    repeat(16) {
+                        tambahPartikel(holyX, holyY)
+                    }
+                }
+            }
         }
         // Terapkan kerusakan konvoi + rampasan bila hancur.
         for ((kv, d) in deltaKonvoi) {
@@ -4018,8 +4397,13 @@ class SimDunia {
             }
         }
         // Terapkan kerusakan rombongan tambang.
-        for ((pt, d) in deltaTambang) {
+        for ((pt, dMentahT) in deltaTambang) {
             if (pt.musnah) continue
+            val d = if (holyPemilik() === pt.pemilik) {
+                (dMentahT * BUFF_HOLY_TERIMA).toLong()
+            } else {
+                dMentahT
+            }
             val hilangPt = min(d, pt.kolam)
             pt.pemilik.totalMati += hilangPt
             catatKerugian(pt.pemilik, hilangPt, false)
@@ -4110,7 +4494,16 @@ class SimDunia {
      * porsi kekuatannya; sisa pembulatan ditanggung tuan
      * rumah. Tamu yang habis gugur di tempat.
      */
-    private fun terapkanDamageGarnisun(k: Kerajaan, d: Long) {
+    private fun terapkanDamageGarnisun(
+        k: Kerajaan, dMentah: Long
+    ) {
+        // Buff Holy (v7.0): garnisun pemilik Holy
+        // menerima kerusakan lebih kecil.
+        val d = if (holyPemilik() === k.kubu) {
+            (dMentah * BUFF_HOLY_TERIMA).toLong()
+        } else {
+            dMentah
+        }
         if (d <= 0L) return
         // Kolam pertahanan kini TIGA (v5.5): garnisun
         // infantri, garnisun berkuda, dan para tamu —
@@ -4171,7 +4564,15 @@ class SimDunia {
             // Pendapatan emas kerajaan (v3): selalu jalan
             // selama kerajaan berdiri, bahkan di Zaman
             // Kacau — emaslah yang membiayai latihan.
-            kubu.emas += MesinPerang.EMAS_PER_TICK
+            // Kelebihan KETUA klan (v7.0):
+            // pendapatan pasifnya DUA KALI lipat.
+            kubu.emas += MesinPerang.EMAS_PER_TICK *
+                if (pemimpinKah(kubu)) 2L else 1L
+            // Pemilik Holy menerima persembahan
+            // emas dari bangunan suci (v7.0).
+            if (holyPemilik() === kubu) {
+                kubu.emas += HOLY_EMAS_PER_TICK
+            }
             // Pemulihan HP (v4): kerajaan yang sedang
             // tidak diserang memperbaiki bangunannya
             // perlahan — pengepungan harus ditekan terus,
@@ -4179,80 +4580,11 @@ class SimDunia {
             if (!k.diserang && k.hp in 1L until HP_KERAJAAN) {
                 k.hp = min(HP_KERAJAAN, k.hp + REGEN_HP_TICK)
             }
-            if (tick >= TIK_ZAMAN_KACAU) continue
             if (k.garnisun < GARNISUN_MAKS_REKRUT) {
                 k.garnisun = min(
                     GARNISUN_MAKS_REKRUT, k.garnisun + REKRUT_PER_TICK
                 )
             }
-        }
-    }
-
-    /** Tingkat agresi dunia (v5.7): 0 = masa
-     *  damai, 1 = Masa Perang Berbahaya, 2 = Masa
-     *  Perang Berbahaya + Zaman Kacau. Semakin
-     *  lama perang berjalan, semakin buas semua
-     *  kerajaan bertarung. */
-    private fun levelAgresi(): Int = when {
-        !masaPerangBerbahaya -> 0
-        tick >= TIK_ZAMAN_KACAU -> 2
-        else -> 1
-    }
-
-    /** Event MASA PERANG BERBAHAYA (v5.7): dipanggil
-     *  berkala dari langkah inti; sekali pecah tidak
-     *  bisa kembali damai. Pemberontakannya: SEMUA
-     *  aliansi bubar dan kontingen tamu diusir dari
-     *  kerajaan tuan rumahnya — sesudah itu setiap
-     *  kerajaan berdiri sendiri & saling serang. */
-    private fun periksaPerangBerbahaya() {
-        if (masaPerangBerbahaya) return
-        if (!peringatanPerang &&
-            tick >= TIK_PERANG_BERBAHAYA - 3_000L
-        ) {
-            peringatanPerang = true
-            catatPeristiwa(
-                "⚠️ Tanda-tanda pemberontakan " +
-                    "menyebar ke semua kerajaan… masa " +
-                    "damai peta ini tidak akan lama lagi!"
-            )
-        }
-        if (tick < TIK_PERANG_BERBAHAYA) return
-        masaPerangBerbahaya = true
-        // PEMBERONTAKAN (v6.0): semua KLAN bubar.
-        for (kubu in kubus) {
-            kubu.klanId = 0
-        }
-        namaKlan.clear()
-        undanganPemain.clear()
-        undanganBot.clear()
-        for (kubu in kubus) {
-            if (kubu.kontingen != null) {
-                keluarDariKerajaanSekutu(kubu)
-            }
-        }
-        catatPeristiwa(
-            "☠️ MASA DAMAI BERAKHIR! Masa Perang " +
-                "Berbahaya dimulai — semua aliansi " +
-                "bubar, setiap kerajaan memberontak " +
-                "& menyerang tanpa ampun!"
-        )
-    }
-
-    /** Peluruhan Zaman Kacau: HP kerajaan menyusut sendiri. */
-    private fun luruhZamanKacau() {
-        if (tick < TIK_ZAMAN_KACAU) return
-        if (tick == TIK_ZAMAN_KACAU) {
-            catatPeristiwa(
-                "🌪️ ZAMAN KACAU! Rekrutmen berhenti, " +
-                    "kerajaan mulai runtuh sendiri!"
-            )
-        }
-        for (kubu in kubus) {
-            val k = kubu.kerajaan
-            if (k.hancur) continue
-            k.hp = max(0L, k.hp - LURUH_HP_KACAU)
-            if (k.hp == 0L) hancurkanKerajaan(k)
         }
     }
 
@@ -4280,52 +4612,24 @@ class SimDunia {
         }
     }
 
-    private fun hancurkanKerajaan(k: Kerajaan) {
-        k.hancur = true
-        k.hp = 0L
-        // Rumah sakit ikut runtuh (v5.4): pasiennya
-        // gugur bersama kerajaan.
-        k.kubu.pasukanSakit = 0L
-        k.kubu.pasukanSakitKuda = 0L
-        val tertinggal = k.garnisun + k.garnisunKuda
-        k.garnisun = 0L
-        k.garnisunKuda = 0L
-        k.antreanLatih = 0L
-        k.antreanLatihKuda = 0L
-        // Keanggotaan klan kubu yang runtuh berakhir
-        // (v6.0), dan konvoi dari/ke kerajaannya batal
-        // di tengah jalan.
-        val idxKubu = k.kubu.indeks
-        k.kubu.klanId = 0
-        undanganBot.remove(idxKubu)
-        konvois.removeAll {
-            it.dari === k.kubu || it.tujuan === k
-        }
-        // Kontingen tamu di kerajaan yang runtuh ikut
-        // lenyap; kontingen MILIK kubu yang runtuh (yang
-        // sedang menetap di kerajaan lain) juga bubar.
-        for (g in k.tamu) {
-            if (g.pemilik.kontingen === g) {
-                g.pemilik.kontingen = null
-            }
-            if (g.pemilik.pemain || k.kubu.pemain) {
-                catatPeristiwa(
-                    "💥 Pasukan bantuan ${g.pemilik.nama} " +
-                        "lenyap bersama ${k.kubu.nama}!"
-                )
-            }
-        }
-        k.tamu.clear()
-        k.kubu.kontingen?.let { g ->
-            g.tuanRumah.tamu.remove(g)
-            k.kubu.kontingen = null
-        }
-        // RAMPASAN RUNTUHAN (v3): separuh harta korban
-        // dibagi rata para penyerang yang masih berada di
-        // sekitar kerajaan; sisanya lenyap bersamanya.
-        // Rally yang sedang mengepung ikut dihitung
-        // sebagai satu perampas, dan bagiannya diteruskan
-        // ke para penyumbang menurut sumbangan (v4.5).
+    /**
+     * Benteng runtuh (v7.0, perintah pengguna):
+     * TIDAK ADA kerajaan yang musnah. Benteng yang
+     * HP-nya habis TELEPORT ke tempat kosong yang
+     * jauh di peta, HP-nya pulih penuh, dan ia
+     * menerima PERISAI 10 menit (tak bisa diserang;
+     * runtuh bila pasukannya menyerang). Separuh
+     * hartanya tetap dijarah para penyerang di
+     * sekitarnya — itu harga kekalahannya. Pasukan,
+     * garnisun, pasien RS, keanggotaan klan, konvoi
+     * & kontingen semuanya IKUT (menempel pada
+     * objek kerajaan yang sama).
+     */
+    private fun runtuhkanKerajaan(k: Kerajaan) {
+        // RAMPASAN RUNTUHAN: separuh harta korban
+        // dibagi rata para penyerang di sekitar
+        // (rally yang mengepung dihitung satu
+        // perampas, diteruskan ke penyumbangnya).
         val harta = k.kubu.emas
         if (harta > 0L) {
             val perampas = kubus
@@ -4353,14 +4657,65 @@ class SimDunia {
                 }
             }
         }
-        catatPeristiwa(
-            "💥 KERAJAAN ${k.kubu.nama} HANCUR!" +
-                if (tertinggal > 0) {
-                    " Garnisun ${MesinPerang.formatAngka(tertinggal)} " +
-                        "ikut lenyap."
-                } else {
-                    ""
+        // Rally yang membidik benteng ini bubar:
+        // targetnya sudah pindah & berperisai.
+        for (r in rallies.toList()) {
+            if (r.targetKerajaan === k) {
+                bubarRally(
+                    r, "target teleport — pasukan pulang"
+                )
+            }
+        }
+        // TELEPORT: cari titik kisi terjauh dari
+        // semua benteng lain (dan cukup jauh dari
+        // Holy di tengah) — deterministik dari
+        // posisi saat ini.
+        var terbaikX = k.x
+        var terbaikY = k.y
+        var skorTerbaik = -1f
+        var gx = 800f
+        while (gx <= DUNIA - 800f) {
+            var gy = 800f
+            while (gy <= DUNIA - 800f) {
+                val jauhHoly = hypot(gx - holyX, gy - holyY)
+                if (jauhHoly >= 1_200f) {
+                    var skor = Float.MAX_VALUE
+                    for (lain in kubus) {
+                        if (lain.kerajaan === k) continue
+                        val d = hypot(
+                            gx - lain.kerajaan.x,
+                            gy - lain.kerajaan.y
+                        )
+                        if (d < skor) skor = d
+                    }
+                    if (skor > skorTerbaik) {
+                        skorTerbaik = skor
+                        terbaikX = gx
+                        terbaikY = gy
+                    }
                 }
+                gy += 700f
+            }
+            gx += 700f
+        }
+        k.x = terbaikX
+        k.y = terbaikY
+        k.hp = HP_KERAJAAN
+        k.diserang = false
+        k.perisaiSampai = tick + TIK_PERISAI
+        // Pasukan pengepung kehilangan sasarannya.
+        for (kubu in kubus) {
+            for (p in kubu.semuaPasukan()) {
+                if (p.sasaranKerajaan === k) {
+                    p.sasaranKerajaan = null
+                }
+            }
+        }
+        catatPeristiwa(
+            "🌀 Benteng " + k.kubu.nama +
+                " RUNTUH — kerajaannya TELEPORT ke " +
+                "tempat lain, HP pulih & dilindungi " +
+                "🛡️ PERISAI 10 menit!"
         )
         repeat(14) { tambahPartikel(k.x, k.y) }
     }
@@ -4504,9 +4859,10 @@ class SimDunia {
             // rombongannya bila kerajaannya diserang;
             // kirim rombongan baru ke tambang terdekat
             // bila garnisun berlebih (jeda ±30 detik).
-            val rt = rombonganTambang(kubu)
-            if (rt != null) {
-                if (k.diserang) panggilPulangTambang(rt)
+            if (k.diserang) {
+                for (rt in rombonganTambangSemua(kubu)) {
+                    panggilPulangTambang(rt)
+                }
             } else if (k.garnisun >= 45_000L &&
                 tick - kubu.tikTambangTerakhir > 900L
             ) {
@@ -4590,17 +4946,10 @@ class SimDunia {
                         GAYA_BERTAHAN -> 85_000L
                         else -> 55_000L
                     }
-                    // Masa Perang Berbahaya (v5.7):
-                    // pasukan dikerahkan jauh lebih
-                    // awal — tak ada lagi menimbun.
-                    val ambangKeluarEfektif =
-                        (ambangKeluar * when (levelAgresi()) {
-                            0 -> 1.0
-                            1 -> 0.6
-                            else -> 0.45
-                        }).toLong()
+                    val ambangKeluarEfektif = ambangKeluar
                     if (k.garnisun >= ambangKeluarEfektif &&
-                        penyerangKerajaan.isEmpty()
+                        penyerangKerajaan.isEmpty() &&
+                        !fasePembangunan
                     ) {
                         keluarKerajaan(kubu)
                     }
@@ -4620,14 +4969,10 @@ class SimDunia {
                     GAYA_BERTAHAN -> 20_000L
                     else -> 12_000L
                 }
-                val ambangKudaEfektif =
-                    (ambangKuda * when (levelAgresi()) {
-                        0 -> 1.0
-                        1 -> 0.6
-                        else -> 0.45
-                    }).toLong()
+                val ambangKudaEfektif = ambangKuda
                 if (k.garnisunKuda >= ambangKudaEfektif &&
-                    penyerangKerajaan.isEmpty()
+                    penyerangKerajaan.isEmpty() &&
+                    !fasePembangunan
                 ) {
                     keluarKerajaanKuda(kubu)
                 }
@@ -4691,16 +5036,29 @@ class SimDunia {
             }
             return
         }
+        // FASE PEMBANGUNAN (v7.0): sebelum era
+        // klan bot TIDAK berburu/mengepung —
+        // pasukan di lapangan pulang & masuk
+        // garnisun; semua sibuk membangun.
+        if (fasePembangunan) {
+            p.sasaranPasukan = null
+            p.sasaranKerajaan = null
+            p.sasaranHoly = false
+            if (hypot(p.x - k.x, p.y - k.y) <
+                JARAK_MASUK
+            ) {
+                masukKerajaanPasukan(p)
+            } else {
+                p.targetX = k.x
+                p.targetY = k.y
+                p.punyaTarget = true
+            }
+            return
+        }
         if (p.bertarung) return
         // Lemah tanpa bertarung: pulang mengisi
-        // garnisun. Di Masa Perang Berbahaya pasukan
-        // pantang pulang: ambang mundurnya turun
-        // jauh (bertarung hampir sampai habis).
-        val batasMundur = when (levelAgresi()) {
-            0 -> 0.25
-            1 -> 0.10
-            else -> 0.05
-        }
+        // garnisun (ambang mundur tetap 25%).
+        val batasMundur = 0.25
         if (p.kolam < p.kolamDeploy * batasMundur) {
             p.sasaranPasukan = null
             p.sasaranKerajaan = null
@@ -4711,6 +5069,24 @@ class SimDunia {
                 masukKerajaanPasukan(p)
             }
             return
+        }
+        // HOLY (v7.0): sesekali bot berangkat
+        // merebut Holy bila sudah terbuka & bukan
+        // miliknya / milik sekutu klannya.
+        if (p.sasaranHoly) return
+        if (holyTerbuka() &&
+            tick - kubu.tikHolyTerakhir > 1_800L &&
+            Random.nextFloat() < 0.35f
+        ) {
+            val pemilikH = holyPemilik()
+            if (pemilikH !== kubu &&
+                (pemilikH == null ||
+                    !beraliansi(kubu, pemilikH))
+            ) {
+                perintahSerangHoly(p)
+                kubu.tikHolyTerakhir = tick
+                return
+            }
         }
         // Berburu: pasukan lebih lemah terdekat…
         val musuhLapangan = kubus
@@ -4736,17 +5112,8 @@ class SimDunia {
             GAYA_LICIK -> 1800f
             else -> 1500f
         }
-        // Pengali Masa Perang Berbahaya (v5.7):
-        // keberanian, jangkauan berburu & keberanian
-        // mengepung semuanya naik berlipat.
-        val pengaliAgresi = when (levelAgresi()) {
-            0 -> 1.0
-            1 -> 1.6
-            else -> 2.2
-        }
-        val faktorBeraniTotal = faktorBerani * pengaliAgresi
-        val jangkauBerburuTotal =
-            (jangkauBerburu * pengaliAgresi).toFloat()
+        val faktorBeraniTotal = faktorBerani
+        val jangkauBerburuTotal = jangkauBerburu
         val mangsa = musuhLapangan
             .filter {
                 it.kolam < p.kolam * faktorBeraniTotal &&
@@ -4767,11 +5134,12 @@ class SimDunia {
             GAYA_LICIK -> 0.7
             else -> 1.0
         }
-        val faktorKepungTotal = faktorKepung * pengaliAgresi
+        val faktorKepungTotal = faktorKepung
         val kerajaanMangsa = kubus
             .filter {
                 it !== kubu && !it.kerajaan.hancur &&
-                    !beraliansi(kubu, it)
+                    !beraliansi(kubu, it) &&
+                    !perisaiAktif(it)
             }
             .map { it.kerajaan }
             .filter {
@@ -4810,10 +5178,6 @@ class SimDunia {
      * pasukannya kebetulan dekat.
      */
     private fun perilakuAliansi(kubu: Kubu, k: Kerajaan) {
-        // Masa Perang Berbahaya (v5.7): diplomasi
-        // mati — tak ada undangan klan, tak ada
-        // bantuan sekutu; semua berdiri sendiri.
-        if (masaPerangBerbahaya) return
         // KLAN (v6.0): pemimpin klan yang belum penuh
         // mengundang kerajaan tak-berklan terkuat
         // yang belum diundang siapa pun (jeda ±15
@@ -5079,30 +5443,14 @@ class SimDunia {
     }
 
     private fun cekAkhir() {
-        if (timerAkhir >= 0) {
-            timerAkhir--
-            if (timerAkhir == 0) {
-                selesai = true
-                onSelesai?.invoke(hasilMenang, hasilPeringkat)
-            }
-            return
-        }
-        val pemain = pemainKubu()
-        if (pemain.kerajaan.hancur) {
-            hasilMenang = false
-            hasilPeringkat = kerajaanHidup() + 1
-            timerAkhir = 50
-        } else if (kubus.all {
-                it === pemain || it.kerajaan.hancur ||
-                    beraliansi(pemain, it)
-            }
-        ) {
-            // Semua kerajaan MUSUH runtuh: kemenangan,
-            // dibagi bersama sekutu yang masih berdiri.
-            hasilMenang = true
-            hasilPeringkat = 1
-            timerAkhir = 50
-        }
+        // v7.0 (perintah pengguna): TIDAK ADA lagi
+        // kerajaan yang hancur — benteng yang HP-nya
+        // habis TELEPORT ke tempat lain, pulih &
+        // berperisai. Maka tak ada akhir permainan
+        // lewat kehancuran: pertempuran berjalan
+        // terus (perebutan Holy & puncak
+        // leaderboard adalah tujuannya), dan
+        // kemajuan tersimpan untuk dilanjutkan.
     }
 
     private fun putarSudut(

@@ -186,16 +186,33 @@ class MainActivity : AndroidApplication() {
                     "🐎). Bot juga menjarah dan berlatih, " +
                     "jadi jangan biarkan emasmu menganggur " +
                     "untuk dirampas.\n\n" +
-                    "☠️ MASA PERANG BERBAHAYA: bila " +
-                    "pertempuran berjalan terlalu lama " +
-                    "(±16,5 menit), MASA DAMAI BERAKHIR — " +
-                    "pemberontakan membubarkan SEMUA " +
-                    "aliansi dan setiap kerajaan menyerang " +
-                    "jauh lebih agresif: berani melawan " +
-                    "yang lebih kuat, jarang mundur, dan " +
-                    "cepat keluar mengepung. Di 🌪️ Zaman " +
-                    "Kacau sesudahnya, kebuasannya naik " +
-                    "sekali lagi. Bertahanlah.\n\n" +
+                    "🌱 AWAL PERMAINAN TENANG: di fase " +
+                    "pembangunan (sebelum era klan), semua " +
+                    "bot sibuk membangun kerajaan terkuat " +
+                    "& mengumpulkan sumber daya — tidak " +
+                    "ada yang menyerang lebih dulu. " +
+                    "Manfaatkan untuk menambang & berlatih!\n\n" +
+                    "🌀 TAK ADA KERAJAAN YANG MUSNAH: " +
+                    "benteng yang HP-nya habis tidak " +
+                    "hancur — kerajaannya TELEPORT ke " +
+                    "tempat lain di peta, HP pulih penuh, " +
+                    "dan menerima 🛡️ PERISAI 10 menit " +
+                    "(tidak bisa diserang sama sekali; " +
+                    "pasukannya di luar tetap bisa " +
+                    "diserang, dan perisai RUNTUH bila " +
+                    "pasukannya menyerang orang lain). " +
+                    "Separuh hartanya dijarah penyerang " +
+                    "sebagai harga kekalahan.\n\n" +
+                    "✨ HOLY: di tengah peta berdiri " +
+                    "bangunan suci yang TERSEGEL selama " +
+                    "1 jam pertama. Sesudahnya semua " +
+                    "klan & kerajaan memperebutkannya: " +
+                    "ketuk Holy untuk mengirim pasukanmu " +
+                    "merebutnya. Pemiliknya diberkati " +
+                    "PERMANEN selama menguasainya: " +
+                    "serang +20%, HP +20%, kecepatan " +
+                    "+15%, +25 emas per tik, dan 50 rb " +
+                    "emas seketika saat merebut.\n\n" +
                     "🏥 RUMAH SAKIT: korban bertarung di " +
                     "lapangan tidak mati — mereka masuk " +
                     "rumah sakit (menyerang kerajaan: separuh " +
@@ -211,7 +228,13 @@ class MainActivity : AndroidApplication() {
                     "melindungi 20 rb, tiap level ×5.\n\n" +
                     "⛏️ TAMBANG: ketuk tambang di peta untuk " +
                     "mengirim rombongan penambang dari " +
-                    "garnisunmu. Tiap prajurit membawa pulang " +
+                    "garnisunmu — satu kerajaan boleh " +
+                    "menambang di sampai 5 tempat " +
+                    "sekaligus (satu tambang tetap hanya " +
+                    "untuk SATU rombongan; rombongan lain " +
+                    "yang datang akan BERTARUNG di " +
+                    "dalamnya, yang menang yang " +
+                    "menambang). Tiap prajurit membawa pulang " +
                     "maks 10 koin; koin masuk kas saat " +
                     "rombongan TIBA kembali di kerajaanmu — " +
                     "dan musuh bisa menyergapnya di jalan!\n\n" +
@@ -245,7 +268,11 @@ class MainActivity : AndroidApplication() {
                     "anggota klan adalah SEKUTU: tidak " +
                     "bisa saling serang, bisa kirim " +
                     "emas/bantuan, menumpang bertahan & " +
-                    "rally bersama. Bot punya gaya main " +
+                    "rally bersama. 👑 KELEBIHAN KETUA " +
+                    "KLAN: pendapatan emas pasifnya " +
+                    "2× lipat, dan ia menerima upeti " +
+                    "5% dari hasil tambang semua " +
+                    "anggotanya. Bot punya gaya main " +
                     "berbeda: Barbar, Bertahan, Licik, " +
                     "Seimbang.\n\n" +
                     "🐫 KONVOI: kiriman emas & bantuan berjalan " +
@@ -277,11 +304,13 @@ class MainActivity : AndroidApplication() {
                     "pasukanmu dekat kerajaan atau ada yang " +
                     "bisa ditarik.\n\n" +
                     "☠️ Pasukan lapangan musnah BUKAN kekalahan — " +
-                    "keluarkan garnisunmu lagi. Tapi kerajaan " +
-                    "HANCUR = tersingkir.\n\n" +
-                    "🏆 Menang = hancurkan semua kerajaan musuh " +
-                    "yang bukan sekutumu. Kalah = kerajaanmu " +
-                    "yang hancur."
+                    "keluarkan garnisunmu lagi.\n\n" +
+                    "🏆 TUJUAN: jadilah kerajaan terkuat " +
+                    "di 🏆 LEADERBOARD, pimpin klan " +
+                    "terbesar, dan kuasai ✨ HOLY selama " +
+                    "mungkin. Pertempuran tidak berakhir " +
+                    "dengan eliminasi — ia berjalan terus " +
+                    "dan tersimpan untuk dilanjutkan."
             )
             .setPositiveButton("Siap Perang!", null)
             .show()

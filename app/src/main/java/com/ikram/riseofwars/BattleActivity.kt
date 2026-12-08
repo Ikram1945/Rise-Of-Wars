@@ -98,6 +98,11 @@ class BattleActivity : AndroidApplication() {
     private lateinit var tvUndangan: TextView
     private lateinit var barisKabarRally: View
     private lateinit var tvKabarRally: TextView
+
+    // --- UI v7.0: panel Holy ---
+    private lateinit var panelHoly: View
+    private lateinit var tvHolyInfo: TextView
+    private lateinit var btnHolySerang: Button
     private lateinit var barisSeekRally: View
     private lateinit var sbRallyJumlah: SeekBar
     private lateinit var tvRallyJumlah: TextView
@@ -384,6 +389,22 @@ class BattleActivity : AndroidApplication() {
         tvUndangan = findViewById(R.id.tvUndangan)
         barisKabarRally = findViewById(R.id.barisKabarRally)
         tvKabarRally = findViewById(R.id.tvKabarRally)
+        panelHoly = findViewById(R.id.panelHoly)
+        tvHolyInfo = findViewById(R.id.tvHolyInfo)
+        btnHolySerang = findViewById(R.id.btnHolySerang)
+        findViewById<Button>(R.id.btnHolySerang)
+            .setOnClickListener {
+                val gagal = game.sim.pemainSerangHoly()
+                kabarToast(
+                    gagal ?: "⚔️ Pasukanmu berangkat " +
+                        "merebut Holy!"
+                )
+                segarkanPanelHoly()
+            }
+        findViewById<Button>(R.id.btnHolyTutup)
+            .setOnClickListener {
+                panelHoly.visibility = View.GONE
+            }
         barisSeekRally = findViewById(R.id.barisSeekRally)
         sbRallyJumlah = findViewById(R.id.sbRallyJumlah)
         tvRallyJumlah = findViewById(R.id.tvRallyJumlah)
@@ -465,9 +486,13 @@ class BattleActivity : AndroidApplication() {
             kirimPaketTambang(2)
         }
         btnTambangPanggil.setOnClickListener {
-            val pt = game.sim.rombonganTambang(
+            val pt = game.sim.rombonganTambangSemua(
                 game.sim.pemainKubu()
-            )
+            ).firstOrNull {
+                it.tambang ===
+                    game.sim.tambangs
+                        .getOrNull(menuTambangIndeks)
+            }
             if (pt != null) {
                 game.sim.panggilPulangTambang(pt)
                 kabarToast(
@@ -535,6 +560,9 @@ class BattleActivity : AndroidApplication() {
         }
         game.onKetukTambang = { indeks ->
             runOnUiThread { bukaPanelTambang(indeks) }
+        }
+        game.onKetukHoly = {
+            runOnUiThread { bukaPanelHoly() }
         }
         btnMasuk.setOnClickListener {
             if (!game.sim.perintahMasukPemain() &&
@@ -912,6 +940,7 @@ class BattleActivity : AndroidApplication() {
         panelPilihLatih.visibility = View.GONE
         panelPeringkat.visibility = View.GONE
         panelKlan.visibility = View.GONE
+        panelHoly.visibility = View.GONE
         panelTambang.visibility = View.VISIBLE
         segarkanPanelTambang()
     }
@@ -973,15 +1002,19 @@ class BattleActivity : AndroidApplication() {
             info += "\n🆓 Tambang bebas — belum " +
                 "ada yang menambang di sini."
         }
-        val rombonganku = sim.rombonganTambang(pemain)
-        if (rombonganku != null &&
-            rombonganku.tambang !== t
-        ) {
-            info += "\n⛏️ Rombonganmu sedang di " +
-                rombonganku.tambang.nama
-        }
+        // v7.0: satu kerajaan boleh punya sampai
+        // LIMA rombongan tambang sekaligus.
+        val semuaRombonganku =
+            sim.rombonganTambangSemua(pemain)
+        val rombonganku = semuaRombonganku
+            .firstOrNull { it.tambang === t }
+        info += "\n⛏️ Rombongan tambangmu: " +
+            "${semuaRombonganku.size}/" +
+            "${SimDunia.MAKS_ROMBONGAN_TAMBANG} di luar"
         tvTambangInfo.text = info
         val bisaKirim = rombonganku == null &&
+            semuaRombonganku.size <
+            SimDunia.MAKS_ROMBONGAN_TAMBANG &&
             !rumah.hancur
         val tombol =
             listOf(btnTambang1, btnTambang2, btnTambang3)
@@ -989,9 +1022,7 @@ class BattleActivity : AndroidApplication() {
             btn.isEnabled = bisaKirim &&
                 rumah.garnisun >= paketTambang[i]
         }
-        if (rombonganku != null &&
-            rombonganku.tambang === t
-        ) {
+        if (rombonganku != null) {
             btnTambangPanggil.visibility = View.VISIBLE
             btnTambangPanggil.text =
                 if (rombonganku.status ==
@@ -1167,6 +1198,24 @@ class BattleActivity : AndroidApplication() {
             )
             labelViews.add(tv)
         }
+        // Label Holy (v7.0): satu label terakhir.
+        val tvHoly = TextView(this)
+        tvHoly.setBackgroundResource(R.drawable.bg_label)
+        tvHoly.setTextColor(Color.parseColor("#FFE082"))
+        tvHoly.textSize = 11f
+        tvHoly.gravity = Gravity.CENTER
+        tvHoly.setPadding(10, 4, 10, 4)
+        tvHoly.visibility = View.GONE
+        tvHoly.tag = "holy"
+        findViewById<FrameLayout>(R.id.lapisanLabel)
+            .addView(
+                tvHoly,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        labelViews.add(tvHoly)
     }
 
     private fun segarkanUi() {
@@ -1176,8 +1225,13 @@ class BattleActivity : AndroidApplication() {
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}" +
                 " • ⚡ ${MesinPerang.formatAngka(sim.powerKubu(sim.pemainKubu()))}"
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan" +
-            if (sim.masaPerangBerbahaya) {
-                " • ☠️ PERANG BERBAHAYA"
+            if (sim.holyTerbuka()) {
+                val pemilikH = sim.holyPemilik()
+                if (pemilikH != null) {
+                    " • ✨ Holy: ${pemilikH.nama}"
+                } else {
+                    " • ✨ Holy TERBUKA!"
+                }
             } else {
                 ""
             }
@@ -1188,6 +1242,9 @@ class BattleActivity : AndroidApplication() {
         }
         if (panelKlan.visibility == View.VISIBLE) {
             segarkanPanelKlan()
+        }
+        if (panelHoly.visibility == View.VISIBLE) {
+            segarkanPanelHoly()
         }
         val d = sim.detikBerlalu()
         tvWaktu.text = "⏱️ ${d / 60}:${"%02d".format(d % 60)}"
@@ -1300,7 +1357,25 @@ class BattleActivity : AndroidApplication() {
                     // helper yang sama dengan penggambar,
                     // jadi teks selalu menempel di unit
                     // yang benar (v4.4).
-                    tv.text = if (i >= batasKubu + 14) {
+                    tv.text = if (i >= batasKubu + 18) {
+                        // Label Holy (v7.0).
+                        val pemilikH = sim.holyPemilik()
+                        when {
+                            !sim.holyTerbuka() ->
+                                "✨ HOLY\n🔒 Tersegel"
+                            pemilikH != null ->
+                                "✨ HOLY\n👑 " +
+                                    pemilikH.nama + "\nHP " +
+                                    MesinPerang.formatAngka(
+                                        sim.holyHp
+                                    )
+                            else ->
+                                "✨ HOLY\nHP " +
+                                    MesinPerang.formatAngka(
+                                        sim.holyHp
+                                    )
+                        }
+                    } else if (i >= batasKubu + 14) {
                         // Label rombongan tambang (v4.8):
                         // isi saku mereka saat ini.
                         val pt = sim.tambangUntukLabel()
@@ -1384,6 +1459,11 @@ class BattleActivity : AndroidApplication() {
                     } else {
                         "🏰 ${kubu.nama}" +
                             (if (sekutu) " 🤝" else "") +
+                            (if (sim.perisaiAktif(kubu)) {
+                                " 🛡️"
+                            } else {
+                                ""
+                            }) +
                             "\nHP " +
                             MesinPerang.formatAngka(k.hp) +
                             " • 👥 " +
@@ -1431,6 +1511,7 @@ class BattleActivity : AndroidApplication() {
         panelTambang.visibility = View.GONE
         panelPeringkat.visibility = View.GONE
         panelKlan.visibility = View.GONE
+        panelHoly.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
         segarkanPanel()
@@ -1461,6 +1542,7 @@ class BattleActivity : AndroidApplication() {
         panelTambang.visibility = View.GONE
         panelPeringkat.visibility = View.GONE
         panelKlan.visibility = View.GONE
+        panelHoly.visibility = View.GONE
         menuTambangIndeks = -1
         panelKerajaan.visibility = View.VISIBLE
         segarkanPanel()
@@ -1908,6 +1990,89 @@ class BattleActivity : AndroidApplication() {
         barisKabarRally.visibility = View.VISIBLE
     }
 
+    private fun bukaPanelHoly() {
+        if (sudahSelesai) return
+        tutupPanel()
+        panelLatih.visibility = View.GONE
+        panelMenuKerajaan.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
+        panelTambang.visibility = View.GONE
+        panelPeringkat.visibility = View.GONE
+        panelKlan.visibility = View.GONE
+        panelHoly.visibility = View.GONE
+        menuTambangIndeks = -1
+        panelHoly.visibility = View.VISIBLE
+        segarkanPanelHoly()
+    }
+
+    private fun segarkanPanelHoly() {
+        val sim = game.sim
+        val pemain = sim.pemainKubu()
+        val pemilik = sim.holyPemilik()
+        val sb = StringBuilder()
+        if (!sim.holyTerbuka()) {
+            val sisaTik = SimDunia.TIK_HOLY_TERBUKA -
+                sim.tick
+            val sisaDtk = (sisaTik * 33L / 1000L)
+                .coerceAtLeast(0L)
+            sb.append(
+                "🔒 Holy masih TERSEGEL — terbuka " +
+                    "dalam ±${sisaDtk / 60}:" +
+                    "%02d".format(sisaDtk % 60) +
+                    " lagi (1 jam permainan).\n\n"
+            )
+        } else {
+            sb.append(
+                "❤️ HP: " +
+                    MesinPerang.formatAngka(sim.holyHp) +
+                    " / " +
+                    MesinPerang.formatAngka(
+                        SimDunia.HOLY_HP_MAKS
+                    ) + "\n"
+            )
+            sb.append(
+                when {
+                    pemilik == null ->
+                        "👑 Belum ada pemilik — rebutlah!"
+                    pemilik === pemain ->
+                        "👑 MILIKMU! Pertahankan — " +
+                            "seluruh peta mengincarnya."
+                    else ->
+                        "👑 Dikuasai ${pemilik.nama}" +
+                            if (sim.beraliansi(
+                                    pemain, pemilik
+                                )
+                            ) {
+                                " (sekutu klanmu 🤝)"
+                            } else {
+                                ""
+                            }
+                } + "\n\n"
+            )
+        }
+        sb.append(
+            "✨ Berkat pemiliknya (selama menguasai):" +
+                "\n• Serang pasukan +20%" +
+                "\n• HP pasukan +20% (kerusakan " +
+                "diterima lebih kecil)" +
+                "\n• Kecepatan gerak +15%" +
+                "\n• 🪙 +25 emas per tik dari " +
+                "persembahan" +
+                "\n• 🪙 " +
+                MesinPerang.formatAngka(
+                    SimDunia.HOLY_EMAS_REBUT
+                ) + " seketika saat merebut"
+        )
+        tvHolyInfo.text = sb.toString()
+        btnHolySerang.visibility =
+            if (sim.holyTerbuka() && pemilik !== pemain) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+    }
+
     private fun bukaPanelPeringkat() {
         if (sudahSelesai) return
         tutupPanel()
@@ -1917,6 +2082,7 @@ class BattleActivity : AndroidApplication() {
         panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         panelKlan.visibility = View.GONE
+        panelHoly.visibility = View.GONE
         menuTambangIndeks = -1
         panelPeringkat.visibility = View.VISIBLE
         segarkanPanelPeringkat()

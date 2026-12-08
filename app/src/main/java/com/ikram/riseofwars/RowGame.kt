@@ -51,6 +51,10 @@ class RowGame : ApplicationAdapter() {
      *  (sentuh singkat tanpa seret): indeks kubu pemilik. */
     var onKetukKerajaan: ((Int) -> Unit)? = null
 
+    /** Ketukan pada HOLY (v7.0): bangunan suci di
+     *  tengah peta. */
+    var onKetukHoly: (() -> Unit)? = null
+
     /** Callback ketukan pada TAMBANG (v4.8): indeks
      *  tambang yang diketuk. */
     var onKetukTambang: ((Int) -> Unit)? = null
@@ -279,6 +283,9 @@ class RowGame : ApplicationAdapter() {
                 hasil.add(InfoLabel(0f, 0f, false))
             }
         }
+        // Label Holy (v7.0): selalu di posisi
+        // terakhir, di atas bangunan suci.
+        hasil.add(proyeksi(sim.holyX, sim.holyY - 190f, v))
         return hasil
     }
 
@@ -342,6 +349,8 @@ class RowGame : ApplicationAdapter() {
             if (!terlihat(kubu.kerajaan.x, kubu.kerajaan.y)) continue
             gambarKerajaan(kubu)
         }
+        // Holy (v7.0): bangunan suci di tengah peta.
+        if (terlihat(sim.holyX, sim.holyY)) gambarHoly()
         // Tambang (v4.8): gundukan batu berurat emas;
         // cincin warnanya menunjukkan kelas hasilnya.
         for (t in sim.tambangs) {
@@ -518,6 +527,75 @@ class RowGame : ApplicationAdapter() {
         }
     }
 
+    /** Bangunan suci HOLY (v7.0): menara emas di
+     *  tengah peta; abu-abu & bercincin segel saat
+     *  terkunci, cincin warna pemilik saat
+     *  dikuasai, plus bilah HP saat terbuka. */
+    private fun gambarHoly() {
+        val x = sim.holyX
+        val y = sim.holyY
+        val terbuka = sim.holyTerbuka()
+        val pemilik = sim.holyPemilik()
+        // Pelataran bundar.
+        renderer.color = Color.valueOf("#5D4037")
+        renderer.circle(x, y, 118f, 28)
+        renderer.color = Color.valueOf(
+            if (terbuka) "#8D6E63" else "#616161"
+        )
+        renderer.circle(x, y, 96f, 26)
+        // Cincin pemilik / segel.
+        if (pemilik != null) {
+            renderer.color = warnaKubu[pemilik]!!
+            for (i in 0 until 24) {
+                val a = i * (360f / 24f)
+                renderer.circle(
+                    x + cos(Math.toRadians(a.toDouble()))
+                        .toFloat() * 108f,
+                    y + sin(Math.toRadians(a.toDouble()))
+                        .toFloat() * 108f,
+                    7f, 8
+                )
+            }
+        } else if (!terbuka) {
+            renderer.color = Color.valueOf("#B0BEC5")
+            for (i in 0 until 24 step 2) {
+                val a = i * (360f / 24f)
+                renderer.circle(
+                    x + cos(Math.toRadians(a.toDouble()))
+                        .toFloat() * 108f,
+                    y + sin(Math.toRadians(a.toDouble()))
+                        .toFloat() * 108f,
+                    6f, 8
+                )
+            }
+        }
+        // Menara emas bertingkat + cahaya.
+        renderer.color = Color.valueOf(
+            if (terbuka) "#FFD54F" else "#9E9E9E"
+        )
+        renderer.rect(x - 26f, y - 52f, 52f, 104f)
+        renderer.color = Color.valueOf(
+            if (terbuka) "#FFECB3" else "#BDBDBD"
+        )
+        renderer.rect(x - 16f, y - 74f, 32f, 148f)
+        renderer.color = Color.valueOf(
+            if (terbuka) "#FFF59D" else "#E0E0E0"
+        )
+        renderer.circle(x, y - 92f, 14f, 14)
+        renderer.circle(x, y, 20f, 16)
+        // Bilah HP saat terbuka.
+        if (terbuka) {
+            val frac = sim.holyHp.toFloat() /
+                SimDunia.HOLY_HP_MAKS.toFloat()
+            renderer.color = Color.valueOf("#263238")
+            renderer.rect(x - 70f, y + 128f, 140f, 12f)
+            renderer.color = Color.valueOf("#FFD54F")
+            renderer.rect(
+                x - 68f, y + 130f, 136f * frac, 8f
+            )
+        }
+    }
+
     private fun gambarKerajaan(kubu: SimDunia.Kubu) {
         val k = kubu.kerajaan
         // Kastil yang sedang diserang bergetar kena
@@ -588,6 +666,22 @@ class RowGame : ApplicationAdapter() {
         renderer.rect(x - 65f, y - 113f, 130f, 7f)
         renderer.color = Color.valueOf("#E8C33D")
         renderer.rect(x - 65f, y - 113f, 130f * fraksiG, 7f)
+        // Perisai (v7.0): cincin titik cyan berputar
+        // di sekeliling benteng yang dilindungi.
+        if (sim.perisaiAktif(kubu)) {
+            renderer.color = Color.valueOf("#4DD0E1")
+            val putar = (sim.tick % 60L).toFloat() * 6f
+            for (i in 0 until 20) {
+                val a = putar + i * 18f
+                renderer.circle(
+                    x + cos(Math.toRadians(a.toDouble()))
+                        .toFloat() * 122f,
+                    y + sin(Math.toRadians(a.toDouble()))
+                        .toFloat() * 122f,
+                    6f, 8
+                )
+            }
+        }
     }
 
     private fun gambarPasukan(p: SimDunia.PasukanLapangan) {
@@ -1196,6 +1290,13 @@ class RowGame : ApplicationAdapter() {
                             kenaPasukan.first.indeks,
                             kenaPasukan.second.berkuda
                         )
+                    } else if (hypot(
+                            sim.holyX - dunia.x,
+                            sim.holyY - dunia.y
+                        ) < 180f
+                    ) {
+                        // Ketukan pada Holy (v7.0).
+                        onKetukHoly?.invoke()
                     } else {
                         // Terakhir: tambang (v4.8).
                         val kenaTambang = sim.tambangs
