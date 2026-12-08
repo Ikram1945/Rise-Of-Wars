@@ -205,10 +205,17 @@ class MainActivity : AndroidApplication() {
                     "sebagai harga kekalahan.\n\n" +
                     "👑 LOST KINGDOM: di tengah peta " +
                     "KD 1945 berdiri Takhta Raja yang " +
-                    "TERSEGEL selama 1 jam pertama. " +
-                    "Sesudahnya semua klan & kerajaan " +
-                    "memperebutkannya: ketuk takhtanya " +
-                    "untuk mengirim pasukanmu merebut. " +
+                    "ber-SHIELD dan tidak bisa " +
+                    "diserang, KECUALI selama jendela " +
+                    "5 menit di setiap akhir siklus " +
+                    "1 jam — hanya saat itulah takhta " +
+                    "bisa direbut; gagal, tunggu " +
+                    "siklus berikutnya. Ketuk " +
+                    "takhtanya untuk mengirim " +
+                    "pasukanmu merebut (boleh " +
+                    "diperintah lebih awal — " +
+                    "pasukanmu menunggu di sana " +
+                    "sampai shield turun). " +
                     "Penguasanya menjadi RAJA KD ini " +
                     "dan diberkati PERMANEN selama " +
                     "menguasainya: serang +20%, HP " +

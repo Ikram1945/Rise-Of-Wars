@@ -1311,15 +1311,35 @@ class BattleActivity : AndroidApplication() {
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}" +
                 " • ⚡ ${MesinPerang.formatAngka(sim.powerKubu(sim.pemainKubu()))}"
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan" +
-            if (sim.holyTerbuka()) {
+            run {
                 val pemilikH = sim.holyPemilik()
-                if (pemilikH != null) {
-                    " • 👑 Raja: ${pemilikH.nama}"
-                } else {
-                    " • 👑 Takhta TERBUKA!"
+                when {
+                    sim.holyTerbuka() ->
+                        if (pemilikH != null) {
+                            " • 👑 Raja: " +
+                                pemilikH.nama +
+                                " ⚔️ " +
+                                fmtTik(
+                                    sim.tikSisaJendelaLK()
+                                )
+                        } else {
+                            " • 👑 TAKHTA TERBUKA ⚔️ " +
+                                fmtTik(
+                                    sim.tikSisaJendelaLK()
+                                )
+                        }
+                    pemilikH != null ->
+                        " • 👑 Raja: " +
+                            pemilikH.nama + " 🛡️ " +
+                            fmtTik(
+                                sim.tikSisaShieldLK()
+                            )
+                    else ->
+                        " • 👑 🛡️ " +
+                            fmtTik(
+                                sim.tikSisaShieldLK()
+                            )
                 }
-            } else {
-                ""
             }
         segarkanBarUndangan()
         segarkanBarRally()
@@ -1462,17 +1482,32 @@ class BattleActivity : AndroidApplication() {
                         val pemilikH = sim.holyPemilik()
                         when {
                             !sim.holyTerbuka() ->
-                                "👑 LOST KINGDOM\n🔒 Tersegel"
+                                "👑 LOST KINGDOM\n🛡️ " +
+                                    fmtTik(
+                                        sim.tikSisaShieldLK()
+                                    ) +
+                                    if (pemilikH != null) {
+                                        "\n👑 RAJA: " +
+                                            pemilikH.nama
+                                    } else {
+                                        ""
+                                    }
                             pemilikH != null ->
                                 "👑 LOST KINGDOM\n👑 RAJA: " +
                                     pemilikH.nama + "\nHP " +
                                     MesinPerang.formatAngka(
                                         sim.holyHp
+                                    ) + "\n⚔️ " +
+                                    fmtTik(
+                                        sim.tikSisaJendelaLK()
                                     )
                             else ->
                                 "👑 LOST KINGDOM\nHP " +
                                     MesinPerang.formatAngka(
                                         sim.holyHp
+                                    ) + "\n⚔️ " +
+                                    fmtTik(
+                                        sim.tikSisaJendelaLK()
                                     )
                         }
                     } else if (i >= batasKubu + 14) {
@@ -2193,6 +2228,13 @@ class BattleActivity : AndroidApplication() {
     }
 
     /** Bar kabar rally sekutu klan. */
+    /** Format sisa tik menjadi "M:SS". */
+    private fun fmtTik(tik: Long): String {
+        val dtk = (tik * 33L / 1000L).coerceAtLeast(0L)
+        return (dtk / 60).toString() + ":" +
+            "%02d".format(dtk % 60)
+    }
+
     /** Bar melayang GABUNG RALLY BERJALAN
      *  (v8.7): muncul saat salah satu
      *  pasukan pemain cukup dekat dengan
@@ -2319,17 +2361,50 @@ class BattleActivity : AndroidApplication() {
         val pemilik = sim.holyPemilik()
         val sb = StringBuilder()
         if (!sim.holyTerbuka()) {
-            val sisaTik = SimDunia.TIK_HOLY_TERBUKA -
-                sim.tick
-            val sisaDtk = (sisaTik * 33L / 1000L)
-                .coerceAtLeast(0L)
             sb.append(
-                "🔒 Lost Kingdom masih TERSEGEL — terbuka " +
-                    "dalam ±${sisaDtk / 60}:" +
-                    "%02d".format(sisaDtk % 60) +
-                    " lagi (1 jam permainan).\n\n"
+                "🛡️ Lost Kingdom ber-SHIELD — TIDAK " +
+                    "bisa diserang sama sekali. " +
+                    "Jendela serangan 5 menit " +
+                    "berikutnya dibuka dalam ±" +
+                    fmtTik(sim.tikSisaShieldLK()) +
+                    ".\n"
+            )
+            sb.append(
+                when {
+                    pemilik == null ->
+                        "👑 Takhta kosong — belum ada " +
+                            "raja. Rebutlah di jendela " +
+                            "berikutnya!"
+                    pemilik === pemain ->
+                        "👑 MILIKMU! Shield melindungimu " +
+                            "di luar jendela serangan."
+                    else ->
+                        "👑 Dikuasai ${pemilik.nama}" +
+                            if (sim.beraliansi(
+                                    pemain, pemilik
+                                )
+                            ) {
+                                " (sekutu klanmu 🤝)"
+                            } else {
+                                ""
+                            }
+                } + "\n"
+            )
+            sb.append(
+                "❤️ HP: " +
+                    MesinPerang.formatAngka(sim.holyHp) +
+                    " / " +
+                    MesinPerang.formatAngka(
+                        SimDunia.HOLY_HP_MAKS
+                    ) + "\n\n"
             )
         } else {
+            sb.append(
+                "⚔️ JENDELA SERANGAN TERBUKA — " +
+                    "tersisa ±" +
+                    fmtTik(sim.tikSisaJendelaLK()) +
+                    "!\n"
+            )
             sb.append(
                 "❤️ HP: " +
                     MesinPerang.formatAngka(sim.holyHp) +
@@ -2372,8 +2447,13 @@ class BattleActivity : AndroidApplication() {
                 ) + " seketika saat merebut"
         )
         tvHolyInfo.text = sb.toString()
+        // (v8.8) Tombol serang selalu tersedia
+        // selama takhta bukan milik pemain:
+        // memerintah saat ber-shield berarti
+        // pasukan berjalan & MENUNGGU di takhta
+        // sampai shield turun.
         btnHolySerang.visibility =
-            if (sim.holyTerbuka() && pemilik !== pemain) {
+            if (pemilik !== pemain) {
                 View.VISIBLE
             } else {
                 View.GONE

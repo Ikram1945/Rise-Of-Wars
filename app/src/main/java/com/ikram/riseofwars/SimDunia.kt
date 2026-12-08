@@ -151,6 +151,32 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.8 (RISE-WARS-V8.8, perintah pengguna):
+ * SISTEM SHIELD LOST KINGDOM — Lost
+ * Kingdom kini ber-shield & kebal total
+ * sepanjang waktu, KECUALI selama
+ * jendela serangan 5 menit di akhir
+ * setiap siklus 1 jam (TIK_LK_SIKLUS
+ * 109.080, TIK_LK_JENDELA 9.090;
+ * holyTerbuka() kini berbasis fase
+ * siklus). Tak ada yang merebut selama
+ * jendela -> tak ada raja baru (raja
+ * lama, bila ada, bertahan); tunggu
+ * siklus berikutnya. HP takhta TIDAK
+ * dipulihkan antar-jendela (pilihan
+ * asisten, bisa ditinjau): cicilan
+ * kerusakan lintas jam tetap berarti.
+ * Memerintah menyerang bisa kapan pun
+ * (pasukan menunggu di takhta; bot
+ * berangkat bila jendela terbuka atau
+ * hampir tiba menurut jaraknya); saat
+ * jendela TUTUP perintah bot dibatalkan,
+ * perintah pemain dipertahankan.
+ * Pengumuman: ±1 menit sebelum shield
+ * turun, saat turun, dan saat shield
+ * aktif lagi. Panel/label/HUD kini
+ * menampilkan hitung mundur shield &
+ * jendela.
  * v8.7 (RISE-WARS-V8.7, perintah pengguna):
  * waktu tunggu pembentukan rally naik
  * 1 menit -> 3 menit (RALLY_TIK_BENTUK
@@ -602,7 +628,18 @@ class SimDunia {
         /** HOLY (v7.0): bangunan suci di tengah
          *  peta terbuka sesudah 1 jam permainan
          *  (±109.000 tik). */
-        const val TIK_HOLY_TERBUKA = 109_000L
+        /** Siklus SHIELD Lost Kingdom (v8.8,
+         *  perintah pengguna): Lost Kingdom
+         *  ber-shield & TIDAK BISA DISERANG
+         *  sepanjang waktu, kecuali selama
+         *  JENDELA SERANGAN 5 menit di akhir
+         *  setiap siklus 1 jam. Bila jendela
+         *  berakhir tanpa ada yang merebut,
+         *  takhta tetap kosong (atau raja
+         *  lama bertahan) — tunggu siklus
+         *  berikutnya. */
+        const val TIK_LK_SIKLUS = 109_080L
+        const val TIK_LK_JENDELA = 9_090L
 
         /** HP bangunan Holy. */
         const val HOLY_HP_MAKS = 1_000_000L
@@ -3132,8 +3169,11 @@ class SimDunia {
     private var peringatanKlan = false
 
     /** Pengumuman Holy sudah disampaikan (v7.0). */
-    private var peringatanHoly = false
-    private var holyDiumumkan = false
+    /** Pelacak transisi jendela LK (v8.8):
+     *  null = belum pernah diperiksa sejak
+     *  permainan dimuat (tanpa pengumuman). */
+    private var lkTerbukaSebelumnya: Boolean? = null
+    private var lkPeringatanSiklus: Long = -1L
 
     /** HP Holy saat ini (v7.0). */
     var holyHp: Long = HOLY_HP_MAKS
@@ -3149,8 +3189,53 @@ class SimDunia {
     fun holyPemilik(): Kubu? =
         kubus.getOrNull(holyPemilikIndeks)
 
-    /** Holy sudah terbuka untuk diperebutkan? */
-    fun holyTerbuka(): Boolean = tick >= TIK_HOLY_TERBUKA
+    /** Lost Kingdom sedang bisa diserang?
+     *  (v8.8: hanya selama jendela 5 menit
+     *  di akhir setiap siklus shield 1 jam;
+     *  di luar itu ber-shield & kebal total.) */
+    fun holyTerbuka(): Boolean =
+        faseLK() >= TIK_LK_SIKLUS - TIK_LK_JENDELA
+
+    /** Fase saat ini dalam siklus shield LK. */
+    fun faseLK(): Long = tick % TIK_LK_SIKLUS
+
+    /** Tik sampai jendela serangan berikutnya
+     *  dibuka (0 = jendela sedang terbuka). */
+    fun tikSisaShieldLK(): Long =
+        if (holyTerbuka()) {
+            0L
+        } else {
+            TIK_LK_SIKLUS - TIK_LK_JENDELA -
+                faseLK()
+        }
+
+    /** Tik sisa jendela serangan yang sedang
+     *  berjalan (0 = sedang ber-shield). */
+    fun tikSisaJendelaLK(): Long =
+        if (!holyTerbuka()) {
+            0L
+        } else {
+            TIK_LK_SIKLUS - faseLK()
+        }
+
+    /** Bot layak berangkat ke Lost Kingdom?
+     *  (v8.8) Jendela sedang terbuka, ATAU
+     *  shield akan turun cukup dekat
+     *  sehingga pasukan tiba tak lama
+     *  sesudahnya (perintah bertahan selama
+     *  perjalanan & menunggu di takhta). */
+    private fun layakBerangkatLK(
+        p: PasukanLapangan
+    ): Boolean {
+        if (holyTerbuka()) return true
+        val sisa = tikSisaShieldLK()
+        if (sisa > 5_454L) return false
+        val jarak = hypot(holyX - p.x, holyY - p.y)
+        // Tiba paling lambat ±2 menit setelah
+        // jendela dibuka masih berguna.
+        return sisa + 3_636L >=
+            (jarak / 2f).toLong()
+    }
 
     /** Kerajaan ini dilindungi perisai? */
     fun perisaiAktif(kubu: Kubu): Boolean =
@@ -3469,27 +3554,63 @@ class SimDunia {
      *  detik sebelum jam pertama berakhir, lalu
      *  pengumuman saat wilayah tengah terbuka. */
     private fun periksaHoly() {
-        if (!peringatanHoly &&
-            tick >= TIK_HOLY_TERBUKA - 3_000L
+        val terbuka = holyTerbuka()
+        val siklusIni = tick / TIK_LK_SIKLUS
+        // Peringatan ±1 menit sebelum shield turun.
+        if (!terbuka &&
+            tikSisaShieldLK() in 1L..1_818L &&
+            lkPeringatanSiklus != siklusIni
         ) {
-            peringatanHoly = true
+            lkPeringatanSiklus = siklusIni
             catatPeristiwa(
-                "🔔 Segel LOST KINGDOM di tengah " +
-                    "peta mulai retak… Takhta Raja " +
-                    "terbuka ±100 detik lagi!"
+                "🔔 Shield LOST KINGDOM melemah — " +
+                    "takhta bisa diserang ±1 menit " +
+                    "lagi, hanya selama 5 menit. " +
+                    "Bersiaplah!"
             )
         }
-        if (!holyDiumumkan && holyTerbuka()) {
-            holyDiumumkan = true
+        val sebelum = lkTerbukaSebelumnya
+        if (sebelum != null && terbuka && !sebelum) {
             catatPeristiwa(
-                "👑 LOST KINGDOM TERBUKA! Takhta " +
-                    "Raja di tengah peta kini bisa " +
-                    "direbut — penguasanya menjadi " +
-                    "RAJA KD ini dan diberkati (serang " +
-                    "+20%, HP +20%, kecepatan +15%) " +
-                    "selama menguasainya!"
+                "👑 SHIELD LOST KINGDOM TURUN! " +
+                    "Takhta Raja bisa diserang " +
+                    "selama 5 menit — rebut atau " +
+                    "takhta kembali ber-shield!"
             )
         }
+        if (sebelum != null && !terbuka && sebelum) {
+            // Jendela berakhir: perintah serang
+            // Holy milik BOT dibatalkan (mereka
+            // kembali bertugas normal); pasukan
+            // PEMAIN menaati perintah awalnya &
+            // menunggu jendela berikutnya.
+            for (kubu in kubus) {
+                if (kubu.pemain) continue
+                for (p in kubu.semuaPasukan()) {
+                    if (p.sasaranHoly) {
+                        p.sasaranHoly = false
+                        p.punyaTarget = false
+                    }
+                }
+            }
+            val pemilik = holyPemilik()
+            catatPeristiwa(
+                if (pemilik != null) {
+                    "🛡️ Shield LOST KINGDOM aktif " +
+                        "lagi — " + pemilik.nama +
+                        " tetap RAJA KD ini hingga " +
+                        "ada yang merebut takhtanya " +
+                        "di jendela berikutnya."
+                } else {
+                    "🛡️ Shield LOST KINGDOM aktif " +
+                        "lagi — tak ada raja baru " +
+                        "siklus ini. Jendela " +
+                        "serangan berikutnya 1 jam " +
+                        "lagi."
+                }
+            )
+        }
+        lkTerbukaSebelumnya = terbuka
     }
 
     /** Perintah menyerang Holy untuk satu pasukan
@@ -3544,10 +3665,12 @@ class SimDunia {
      *  didahulukan, kavaleri bila infantri tak
      *  berada di lapangan. */
     fun pemainSerangHoly(): String? {
-        if (!holyTerbuka()) {
-            return "Lost Kingdom masih tersegel (terbuka " +
-                "setelah 1 jam permainan)"
-        }
+        // (v8.8) Memerintah BISA kapan pun:
+        // pasukan berjalan ke takhta & menunggu
+        // di sana; kerusakan hanya terjadi
+        // selama jendela serangan terbuka —
+        // selama ber-shield Lost Kingdom
+        // kebal total.
         val pemain = pemainKubu()
         if (holyPemilik() === pemain) {
             return "Holy sudah milikmu — pertahankan!"
@@ -4788,8 +4911,11 @@ class SimDunia {
             }
             if (p.sasaranHoly) {
                 val pemilikH = holyPemilik()
-                if (!holyTerbuka() ||
-                    pemilikH === kubu ||
+                // (v8.8) Shield BUKAN alasan
+                // membatalkan perintah: pasukan
+                // menunggu di takhta sampai
+                // jendela serangan dibuka.
+                if (pemilikH === kubu ||
                     (pemilikH != null &&
                         beraliansi(kubu, pemilikH))
                 ) {
@@ -6392,7 +6518,7 @@ class SimDunia {
         // merebut Holy bila sudah terbuka & bukan
         // miliknya / milik sekutu klannya.
         if (p.sasaranHoly) return
-        if (holyTerbuka() &&
+        if (layakBerangkatLK(p) &&
             tick - kubu.tikHolyTerakhir > 1_800L &&
             Random.nextFloat() < 0.35f
         ) {
