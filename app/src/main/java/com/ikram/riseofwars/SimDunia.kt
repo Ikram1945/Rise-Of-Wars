@@ -151,6 +151,16 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.2 (RISE-WARS-V8.2, perintah pengguna:
+ * "buat batasan agar tidak terjadi begini"):
+ * BATAS KERAMAIAN tambang — maks 3 rombongan
+ * terikat per tambang, ditegakkan di
+ * kirimTambang untuk semua pihak. Bot kini
+ * hanya menambang tambang yang benar-benar
+ * kosong (0 rombongan) dan hanya menantang
+ * penguasa lemah bila tambang itu belum
+ * diperebutkan & belum dituju penantang lain
+ * (celah spiral penantang ditutup).
  * v8.1 (RISE-WARS-V8.1, koreksi pengguna
  * dari tangkapan layar v8.0): (1) figur
  * BARBAR tak lagi menumpuk — kisi 8x8
@@ -542,6 +552,17 @@ class SimDunia {
          *  atas perintah pengguna — perebutan
          *  tambang terlalu parah). */
         const val MAKS_ROMBONGAN_TAMBANG = 3
+
+        /** BATAS KERAMAIAN per tambang (v8.2,
+         *  perintah pengguna — menumpuknya ±30
+         *  rombongan di satu tambang): paling
+         *  banyak 3 rombongan (penguasa + maks 2
+         *  penantang) boleh terikat pada satu
+         *  tambang; berlaku untuk SEMUA —
+         *  ditegakkan di kirimTambang, jadi
+         *  penumpukan mustahil dari jalur mana
+         *  pun. */
+        const val MAKS_ROMBONGAN_PER_TAMBANG = 3
 
         /** Kerajaan pendiri klan: 10 teratas power. */
         const val JUMLAH_PENDIRI_KLAN = 10
@@ -2569,6 +2590,12 @@ class SimDunia {
         ) {
             return false
         }
+        // Batas keramaian per tambang (v8.2).
+        if (rombonganDiTambang(tambang) >=
+            MAKS_ROMBONGAN_PER_TAMBANG
+        ) {
+            return false
+        }
         if (k.garnisun < jumlah) return false
         k.garnisun -= jumlah
         pasukanTambangs.add(
@@ -2583,6 +2610,15 @@ class SimDunia {
         }
         return true
     }
+
+    /** Jumlah rombongan yang terikat pada satu
+     *  tambang (menuju + bekerja; yang pulang
+     *  tidak dihitung). Dasar batas v8.2. */
+    fun rombonganDiTambang(t: Tambang): Int =
+        pasukanTambangs.count {
+            !it.musnah && it.tambang === t &&
+                it.status != TAMBANG_PULANG
+        }
 
     /** Kirim tambang pemain; teks gagal atau null. */
     fun pemainKirimTambang(
@@ -2605,6 +2641,13 @@ class SimDunia {
         ) {
             return "Rombonganmu sudah menuju / bekerja " +
                 "di tambang ini"
+        }
+        if (rombonganDiTambang(t) >=
+            MAKS_ROMBONGAN_PER_TAMBANG
+        ) {
+            return "Tambang ini sedang ramai " +
+                "(sudah $MAKS_ROMBONGAN_PER_TAMBANG " +
+                "rombongan) — pilih tambang lain"
         }
         if (pemain.kerajaan.garnisun < jumlah) {
             return "Garnisunmu kurang dari " +
@@ -5623,13 +5666,7 @@ class SimDunia {
                 tick - kubu.tikTambangTerakhir > 2_400L
             ) {
                 val bebas = tambangs.filter { t ->
-                    penguasaTambang(t) == null &&
-                        pasukanTambangs.none {
-                            !it.musnah &&
-                                it.tambang === t &&
-                                it.status == TAMBANG_JALAN &&
-                                it.pemilik !== kubu
-                        }
+                    rombonganDiTambang(t) == 0
                 }
                 val terdekat = bebas.minByOrNull {
                     hypot(it.x - k.x, it.y - k.y)
@@ -5645,12 +5682,22 @@ class SimDunia {
                         .mapNotNull { t ->
                             val penguasa =
                                 penguasaTambang(t)
+                            // v8.2: JANGAN ikut campur
+                            // tambang yang SUDAH
+                            // diperebutkan atau sedang
+                            // dituju penantang lain —
+                            // dulu celah inilah yang
+                            // membuat penantang terus
+                            // berdatangan dan rombongan
+                            // menumpuk ±30 di 1 tambang.
                             if (penguasa != null &&
                                 penguasa.pemilik !== kubu &&
                                 !beraliansi(
                                     kubu, penguasa.pemilik
                                 ) &&
-                                penguasa.kolam <= 12_000L
+                                penguasa.kolam <= 12_000L &&
+                                !tambangDiperebutkan(t) &&
+                                rombonganDiTambang(t) < 2
                             ) {
                                 t
                             } else {
