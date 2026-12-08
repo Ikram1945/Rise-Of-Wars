@@ -151,6 +151,28 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.10 (RISE-WARS-V8.10, perintah
+ * pengguna): BOT FOKUS POWER & RALLY —
+ * (1) belanja prajurit instan diperbesar
+ * (75% surplus, maks 90 rb inf/60 rb
+ * kuda per beli) & dipercepat; bot mode
+ * berkembang: cadangan kas maks 20 rb,
+ * jeda separuh, 85% surplus jadi
+ * prajurit. (2) Rumah sakit: upgrade
+ * jauh lebih dini (pasien 55% kapasitas;
+ * mode berkembang 35%) agar pasukan
+ * pulih jadi power lagi. (3) Kepung
+ * SOLO berpikir dua kali: hanya bila
+ * TELAK (faktor kepung x0,55 lagi ->
+ * pertahanan < ±41% kekuatan pasukan)
+ * + 55% kesempatan batal — korban
+ * kepung separuh mati permanen. (4)
+ * Menyerang kastil diarahkan ke RALLY:
+ * bot kuat membentuk rally lebih sering
+ * (15%, jeda 3.600) dengan sasaran
+ * kastil yang terlalu keras untuk solo
+ * (>=45% kekuatan totalnya). Angka2
+ * pilihan asisten, bisa ditinjau.
  * v8.9 (RISE-WARS-V8.9, perintah pengguna):
  * (1) BUG TOMBOL PULANG: perintahMasuk
  * Pemain kini SELALU pulang ke kerajaan
@@ -6122,31 +6144,51 @@ class SimDunia {
             // kavaleri bila kavaleri
             // tertinggal), jadi kekayaan
             // berubah jadi kekuatan.
+            // (v8.10, perintah pengguna: bot
+            // harus lebih memperhatikan POWER —
+            // belanja instan diperbesar &
+            // dipercepat dari v8.6; bot MODE
+            // BERKEMBANG malah lebih berani:
+            // cadangan kasnya dipangkas ke
+            // maks 20 rb, jedanya separuh, dan
+            // 85% surplusnya jadi prajurit —
+            // emas nganggur tidak menolong
+            // kerajaan yang lemah.)
+            val berkembangIni = modeBerkembang(kubu)
             if (!k.diserang &&
                 tick - kubu.tikLatihInstanTerakhir >
                 when (kubu.gayaMain) {
-                    GAYA_BARBAR -> 900L
-                    GAYA_LICIK -> 1_800L
-                    GAYA_SEIMBANG -> 1_500L
-                    else -> 2_700L
-                }
+                    GAYA_BARBAR -> 600L
+                    GAYA_LICIK -> 1_200L
+                    GAYA_SEIMBANG -> 900L
+                    else -> 1_800L
+                } / if (berkembangIni) 2L else 1L
             ) {
-                val cadanganKas = when (kubu.gayaMain) {
-                    GAYA_BARBAR -> 20_000L
-                    GAYA_LICIK -> 50_000L
-                    GAYA_SEIMBANG -> 35_000L
-                    else -> 80_000L
-                }
+                val cadanganKasMentah =
+                    when (kubu.gayaMain) {
+                        GAYA_BARBAR -> 20_000L
+                        GAYA_LICIK -> 50_000L
+                        GAYA_SEIMBANG -> 35_000L
+                        else -> 80_000L
+                    }
+                val cadanganKas =
+                    if (berkembangIni) {
+                        min(cadanganKasMentah, 20_000L)
+                    } else {
+                        cadanganKasMentah
+                    }
                 val surplus = kubu.emas - cadanganKas
                 if (surplus > 0L) {
-                    var anggaran = surplus * 6L / 10L
+                    var anggaran = surplus *
+                        (if (berkembangIni) 85L
+                        else 75L) / 100L
                     val kekuatanInf = k.garnisun +
                         (kubu.pasukan?.kolam ?: 0L)
                     val totalKuda = k.garnisunKuda +
                         (kubu.pasukanKuda?.kolam ?: 0L)
                     if (totalKuda < kekuatanInf / 3L) {
                         val jmlKuda = min(
-                            40_000L,
+                            60_000L,
                             anggaran / 3L /
                                 MesinPerang
                                     .BIAYA_LATIH_INSTAN_KUDA_PER_PRAJURIT
@@ -6165,7 +6207,7 @@ class SimDunia {
                         }
                     }
                     val jmlInf = min(
-                        60_000L,
+                        90_000L,
                         anggaran /
                             MesinPerang
                                 .BIAYA_LATIH_INSTAN_PER_PRAJURIT
@@ -6178,9 +6220,30 @@ class SimDunia {
                     }
                 }
             }
-            // Rumah sakit bot (v5.4): sembuhkan yang
-            // terluka selama kas di atas cadangan, dan
-            // upgrade bila rumah sakit hampir penuh.
+            // Rumah sakit bot (v5.4; dirombak
+            // v8.10): UPGRADE DICEK DULU, baru
+            // menyembuhkan — urutan lama
+            // (sembuh dulu) membuat ambang
+            // upgrade praktis tak pernah
+            // terlihat: pasien selalu habis
+            // disembuhkan di keputusan yang
+            // sama sebelum cek upgrade jalan.
+            // Upgrade kini JAUH lebih dini:
+            // pasien 55% kapasitas (dulu 90%),
+            // bot mode berkembang 35% —
+            // memulihkan pasukan adalah jalan
+            // tercepat menaikkan power lagi.
+            val biayaRs = biayaUpgradeRumahSakit(kubu)
+            val ambangRs =
+                if (modeBerkembang(kubu)) 35L else 55L
+            if (biayaRs != null &&
+                totalPasien(kubu) >=
+                kapasitasRumahSakit(kubu) *
+                ambangRs / 100L &&
+                kubu.emas - biayaRs >= 5_000L
+            ) {
+                upgradeRumahSakit(kubu)
+            }
             if (totalPasien(kubu) > 0L &&
                 kubu.emas > 5_000L
             ) {
@@ -6196,14 +6259,6 @@ class SimDunia {
                             .coerceAtLeast(0L)
                     )
                 )
-            }
-            val biayaRs = biayaUpgradeRumahSakit(kubu)
-            if (biayaRs != null &&
-                totalPasien(kubu) >=
-                kapasitasRumahSakit(kubu) * 9L / 10L &&
-                kubu.emas - biayaRs >= 10_000L
-            ) {
-                upgradeRumahSakit(kubu)
             }
 
             // Upgrade BRANKAS bot (v5): bila emas yang
@@ -6724,8 +6779,20 @@ class SimDunia {
         // dan tiap bot berjedah ±2 menit antar
         // perintah kepung baru. Perang antar klan
         // tetap ada, tapi tak lagi tanpa henti.
+        // BERPIKIR DUA KALI (v8.10, perintah
+        // pengguna): kepung SOLO kini hanya
+        // bila TELAK — pertahanan target <
+        // ±41% kekuatan pasukan (Seimbang,
+        // era klan): korban kepung separuh
+        // MATI PERMANEN, jadi duel pool yang
+        // "menang tipis" tetap bunuh diri
+        // pelan-pelan. Kastil yang lebih
+        // keras dari itu urusan RALLY klan
+        // (lihat perilakuAliansi), bukan
+        // solo. Ditambah jeda ragu di bawah.
         val faktorKepungTotal = faktorKepung *
-            if (eraKlanDimulai) 0.75 else 1.0
+            (if (eraKlanDimulai) 0.75 else 1.0) *
+            0.55
         val kerajaanMangsa = kubus
             .filter {
                 it !== kubu && !it.kerajaan.hancur &&
@@ -6742,7 +6809,11 @@ class SimDunia {
             }
         if (kerajaanMangsa != null &&
             (!eraKlanDimulai ||
-                tick - kubu.tikKepungTerakhir > 3_600L)
+                tick - kubu.tikKepungTerakhir > 3_600L) &&
+            // Ragu sesaat (v8.10): lebih dari
+            // separuh kesempatan, bot memilih
+            // tidak jadi mengepung solo.
+            Random.nextFloat() < 0.45f
         ) {
             p.sasaranKerajaan = kerajaanMangsa
             p.sasaranPasukan = null
@@ -6906,14 +6977,45 @@ class SimDunia {
             !modeBerkembang(kubu) &&
             daftarSekutu(kubu).isNotEmpty() &&
             k.garnisun >= 70_000L &&
-            tick - kubu.tikRallyTerakhir > 6_000L &&
-            Random.nextFloat() < 0.05f
+            tick - kubu.tikRallyTerakhir >
+            if (totalKekuatan(kubu) >=
+                rataRataKekuatan()
+            ) {
+                3_600L
+            } else {
+                6_000L
+            } &&
+            // (v8.10) Menyerang kastil lebih
+            // baik LEWAT RALLY: bot kuat
+            // (di atas rata-rata peta) jauh
+            // lebih sering membentuk rally;
+            // yang biasa pun dinaikkan.
+            Random.nextFloat() <
+            if (totalKekuatan(kubu) >=
+                rataRataKekuatan()
+            ) {
+                0.15f
+            } else {
+                0.08f
+            }
         ) {
-            val sasaran = kubus
-                .filter {
-                    it !== kubu && !it.kerajaan.hancur &&
-                        !beraliansi(kubu, it)
-                }
+            // Sasaran rally (v8.10): utamakan
+            // kastil yang terlalu keras untuk
+            // dikepung solo (pertahanannya
+            // >= 45% kekuatan total kita) —
+            // memang untuk itulah rally ada;
+            // bila tak ada, kastil terlemah.
+            val semuaMusuh = kubus.filter {
+                it !== kubu && !it.kerajaan.hancur &&
+                    !beraliansi(kubu, it) &&
+                    !perisaiAktif(it)
+            }
+            val layakRally = semuaMusuh.filter {
+                poolPertahananTotal(it.kerajaan) >=
+                    totalKekuatan(kubu) * 45L / 100L
+            }
+            val sasaran = layakRally
+                .ifEmpty { semuaMusuh }
                 .minByOrNull {
                     poolPertahananTotal(it.kerajaan)
                 }
