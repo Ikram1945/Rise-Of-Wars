@@ -636,13 +636,15 @@ class BattleActivity : AndroidApplication() {
             }
         }
         btnMasuk.setOnClickListener {
-            if (!game.sim.perintahMasukPemain() &&
-                !game.sim.perintahMasukSekutuPemain()
-            ) {
+            // (v8.9) Tombol ini SELALU berarti
+            // PULANG ke kerajaan sendiri —
+            // tidak lagi jatuh ke perintah
+            // masuk sekutu.
+            if (!game.sim.perintahMasukPemain()) {
                 Toast.makeText(
                     this,
-                    "Tidak ada kerajaan kawan yang " +
-                        "bisa dimasuki",
+                    "Tidak ada pasukan lapanganmu " +
+                        "yang bisa pulang",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -1367,16 +1369,16 @@ class BattleActivity : AndroidApplication() {
         // ditarik. isEnabled dipaksa true: status
         // disabled dari layout lama pernah membuat
         // tombol tampil tapi kliknya mati.
-        val targetMasuk = sim.kerajaanMasukTerdekatPemain()
+        // (v8.9) Ikon selalu 🏰: tombol ini
+        // perintah PULANG ke kerajaan sendiri.
         btnMasuk.visibility =
-            if (targetMasuk != null) View.VISIBLE else View.GONE
-        btnMasuk.isEnabled = true
-        btnMasuk.text =
-            if (targetMasuk != null && !targetMasuk.kubu.pemain) {
-                "🤝"
+            if (sim.pemainBisaPerintahMasuk()) {
+                View.VISIBLE
             } else {
-                "🏰"
+                View.GONE
             }
+        btnMasuk.isEnabled = true
+        btnMasuk.text = "🏰"
         val kontingen = sim.kontingenPemain()
         btnKeluar.visibility =
             if (kontingen != null || sim.pemainBisaKeluar()) {

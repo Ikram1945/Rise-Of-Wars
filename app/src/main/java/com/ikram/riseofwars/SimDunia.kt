@@ -151,6 +151,32 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.9 (RISE-WARS-V8.9, perintah pengguna):
+ * (1) BUG TOMBOL PULANG: perintahMasuk
+ * Pemain kini SELALU pulang ke kerajaan
+ * SENDIRI — dekat rumah langsung masuk;
+ * sangat dekat sekutu langsung menetap
+ * (masuk sekutu hanya bila sudah di
+ * gerbangnya); dari jauh baris masuk ke
+ * rumah sendiri, tidak pernah lagi ke
+ * sekutu terdekat (dulu tombol ini
+ * memanggil perintahMasukSekutuPemain &
+ * menargetkan kerajaan kawan terdekat,
+ * jadi pasukan malah masuk/menuju
+ * kerajaan sekutu). Ikon tombol kembali
+ * selalu 🏰. perintahMasukSatuPasukan
+ * diselaraskan. (2) BOT BACA SITUASI —
+ * MODE BERKEMBANG: kerajaan dengan
+ * kekuatan total < 55% rata-rata peta
+ * (modeBerkembang) tidak deploy, tidak
+ * berburu/mengepung/LK/rally, tidak
+ * mengirim emas — pasukannya pulang &
+ * bertahan sementara kerajaannya
+ * menambang, melatih & menabung sampai
+ * kuat; membela diri, menolong sekutu
+ * (bantuan pasukan & kontingen) dan
+ * berburu barbar lemah tetap berjalan.
+ * Perang hanya bila percaya diri.
  * v8.8 (RISE-WARS-V8.8, perintah pengguna):
  * SISTEM SHIELD LOST KINGDOM — Lost
  * Kingdom kini ber-shield & kebal total
@@ -1642,10 +1668,18 @@ class SimDunia {
         return terbaik
     }
 
-    /** Tombol MASUK layak tampil: ada pasukan lapangan
-     *  dan ada kerajaan kawan yang bisa dituju. */
-    fun pemainBisaPerintahMasuk(): Boolean =
-        kerajaanMasukTerdekatPemain() != null
+    /** Tombol MASUK (PULANG) layak tampil:
+     *  kerajaannya sendiri masih berdiri &
+     *  ada pasukan lapangan di luar (v8.9:
+     *  tombol ini selalu berarti pulang ke
+     *  kerajaan sendiri). */
+    fun pemainBisaPerintahMasuk(): Boolean {
+        val kubu = pemainKubu()
+        return !kubu.kerajaan.hancur &&
+            kubu.semuaPasukan().any {
+                !it.musnah && it.kolam > 0L
+            }
+    }
 
     /**
      * Perintah MASUK pemain (v4.2): sudah dekat →
@@ -1656,48 +1690,53 @@ class SimDunia {
      */
     fun perintahMasukPemain(): Boolean {
         val kubu = pemainKubu()
-        // Pasukan mana pun yang sudah dalam jangkauan
-        // kerajaannya sendiri langsung masuk (v5.5:
-        // infantri maupun berkuda).
-        if (!kubu.kerajaan.hancur) {
-            for (p in kubu.semuaPasukan()) {
-                if (hypot(
-                        p.x - kubu.kerajaan.x,
-                        p.y - kubu.kerajaan.y
-                    ) < JARAK_MASUK
-                ) {
-                    masukKerajaanPasukan(p)
-                    return true
-                }
-            }
-        }
-        if (perintahMasukSekutuPemain()) return true
-        // Baris masuk: pasukan yang paling dekat ke
-        // kerajaan kawan terdekatnya yang bergerak.
-        var terbaik: PasukanLapangan? = null
-        var targetTerbaik: Kerajaan? = null
-        var jarakTerbaik = Float.MAX_VALUE
+        if (kubu.kerajaan.hancur) return false
+        val k = kubu.kerajaan
+        // 1) (v8.9) Sudah dekat kerajaannya
+        // SENDIRI -> langsung masuk. Inilah
+        // arti tombol ini: PULANG.
         for (p in kubu.semuaPasukan()) {
-            val target = kerajaanMasukTerdekat(p)
-                ?: continue
-            val d = hypot(target.x - p.x, target.y - p.y)
-            if (d < jarakTerbaik) {
-                jarakTerbaik = d
-                terbaik = p
-                targetTerbaik = target
+            if (hypot(p.x - k.x, p.y - k.y) <
+                JARAK_MASUK
+            ) {
+                masukKerajaanPasukan(p)
+                return true
             }
         }
-        val p = terbaik ?: return false
-        val target = targetTerbaik ?: return false
-        p.mauMasuk = target
+        // 2) (v8.9, permintaan pengguna)
+        // Sudah SANGAT dekat kerajaan sekutu
+        // -> langsung menetap di sana saja;
+        // masuk sekutu hanya bila memang
+        // sudah di gerbangnya, bukan dituju
+        // dari jauh oleh tombol pulang.
+        for (p in kubu.semuaPasukan()) {
+            val tuan = sekutuTerdekatUntuk(kubu, p)
+            if (tuan != null) {
+                masukKerajaanSekutuPasukan(p, tuan)
+                return true
+            }
+        }
+        // 3) Selain itu BARIS MASUK ke
+        // kerajaannya SENDIRI — tidak pernah
+        // lagi ke sekutu (perbaikan bug
+        // laporan pengguna v8.9: dulu tombol
+        // ini malah mengantar pasukan ke
+        // kerajaan sekutu terdekat).
+        val p = kubu.semuaPasukan()
+            .filter { !it.musnah && it.kolam > 0L }
+            .minByOrNull {
+                hypot(it.x - k.x, it.y - k.y)
+            }
+            ?: return false
+        p.mauMasuk = k
         p.sasaranPasukan = null
         p.sasaranKerajaan = null
-        p.targetX = target.x
-        p.targetY = target.y
+        p.targetX = k.x
+        p.targetY = k.y
         p.punyaTarget = true
         catatPeristiwa(
-            "🏰 ${kubu.nama} bergerak masuk ke " +
-                target.kubu.nama
+            "🏰 ${kubu.nama} bergerak pulang " +
+                "ke kerajaannya sendiri"
         )
         return true
     }
@@ -1726,13 +1765,16 @@ class SimDunia {
             masukKerajaanSekutuPasukan(p, tuan)
             return true
         }
-        val target = kerajaanMasukTerdekat(p)
-            ?: return false
-        p.mauMasuk = target
+        // (v8.9) Baris masuk dari jauh selalu
+        // ke kerajaannya SENDIRI — masuk
+        // sekutu hanya bila sudah dekat
+        // (cabang di atas).
+        if (k.hancur) return false
+        p.mauMasuk = k
         p.sasaranPasukan = null
         p.sasaranKerajaan = null
-        p.targetX = target.x
-        p.targetY = target.y
+        p.targetX = k.x
+        p.targetY = k.y
         p.punyaTarget = true
         return true
     }
@@ -3308,6 +3350,36 @@ class SimDunia {
             (kubu.pasukanKuda?.kolam ?: 0L) +
             kubu.kerajaan.garnisun +
             kubu.kerajaan.garnisunKuda
+
+    /** Rata-rata kekuatan total seluruh
+     *  kerajaan yang masih berdiri — patokan
+     *  membaca situasi peta (v8.9). */
+    fun rataRataKekuatan(): Long {
+        val hidup = kubus.filter {
+            !it.kerajaan.hancur
+        }
+        if (hidup.isEmpty()) return 0L
+        return hidup.sumOf { totalKekuatan(it) } /
+            hidup.size
+    }
+
+    /** MODE BERKEMBANG (v8.9, perintah
+     *  pengguna): kekuatan kerajaan ini jauh
+     *  di bawah rata-rata peta — ia harus
+     *  fokus TUMBUH (menambang, melatih,
+     *  menabung, bertahan), BUKAN berperang.
+     *  Bot lemah yang terus menyerang hanya
+     *  bunuh diri & tak pernah berkembang;
+     *  perang hanya bila sudah percaya diri.
+     *  Ambang 55% dari rata-rata adalah
+     *  pilihan asisten (bisa ditinjau). */
+    fun modeBerkembang(kubu: Kubu): Boolean {
+        if (kubu.kerajaan.hancur) return false
+        val rata = rataRataKekuatan()
+        if (rata <= 0L) return false
+        return totalKekuatan(kubu) <
+            rata * 55L / 100L
+    }
 
     /** Anggota klan yang masih berdiri. */
     fun anggotaKlan(klanId: Int): List<Kubu> =
@@ -6296,7 +6368,8 @@ class SimDunia {
                     val ambangKeluarEfektif = ambangKeluar
                     if (k.garnisun >= ambangKeluarEfektif &&
                         penyerangKerajaan.isEmpty() &&
-                        !fasePembangunan
+                        !fasePembangunan &&
+                        !modeBerkembang(kubu)
                     ) {
                         keluarKerajaan(kubu)
                     }
@@ -6319,7 +6392,8 @@ class SimDunia {
                 val ambangKudaEfektif = ambangKuda
                 if (k.garnisunKuda >= ambangKudaEfektif &&
                     penyerangKerajaan.isEmpty() &&
-                    !fasePembangunan
+                    !fasePembangunan &&
+                    !modeBerkembang(kubu)
                 ) {
                     keluarKerajaanKuda(kubu)
                 }
@@ -6499,6 +6573,33 @@ class SimDunia {
                 p.punyaTarget = true
                 return
             }
+        }
+        // MODE BERKEMBANG (v8.9): kerajaan
+        // yang jauh lebih lemah dari
+        // rata-rata peta TIDAK menyerang
+        // siapa pun — pasukannya PULANG &
+        // bertahan di rumah sambil kerajaan
+        // menambang, melatih & menabung
+        // sampai kuat. Membela diri (di
+        // atas) & menolong sekutu (tepat di
+        // atas) tetap berjalan; berburu
+        // barbar yang jauh lebih lemah pun
+        // sudah lewat di atas. Perang hanya
+        // bila sudah percaya diri.
+        if (modeBerkembang(kubu)) {
+            p.sasaranPasukan = null
+            p.sasaranKerajaan = null
+            p.sasaranHoly = false
+            if (hypot(p.x - k.x, p.y - k.y) <
+                JARAK_MASUK
+            ) {
+                masukKerajaanPasukan(p)
+            } else {
+                p.targetX = k.x
+                p.targetY = k.y
+                p.punyaTarget = true
+            }
+            return
         }
         // LEBUR KE RALLY BERJALAN (v8.7):
         // rally sekutu sedang lewat di dekat
@@ -6758,6 +6859,7 @@ class SimDunia {
             kirimBantuan(kubu, sekutuDiserang, 30_000L)
         }
         if (kubu.emas >= 120_000L &&
+            !modeBerkembang(kubu) &&
             Random.nextFloat() < 0.25f
         ) {
             val miskin = daftarSekutu(kubu)
@@ -6792,6 +6894,7 @@ class SimDunia {
         }
         if (rallySekutu != null &&
             rallyMelibatkan(kubu) == null &&
+            !modeBerkembang(kubu) &&
             k.garnisun >= 45_000L &&
             Random.nextFloat() < 0.5f
         ) {
@@ -6800,6 +6903,7 @@ class SimDunia {
                 (k.garnisun * 0.4).toLong()
             )
         } else if (rallyMelibatkan(kubu) == null &&
+            !modeBerkembang(kubu) &&
             daftarSekutu(kubu).isNotEmpty() &&
             k.garnisun >= 70_000L &&
             tick - kubu.tikRallyTerakhir > 6_000L &&
