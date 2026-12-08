@@ -1093,11 +1093,31 @@ class RowGame : ApplicationAdapter() {
                 )
             }
         }
-        // Cincin emas penanda formasi rally (v4.3.1).
+        // Cincin penanda formasi rally (v4.3.1);
+        // rally SEKUTU bertanda khusus (v8.7,
+        // perintah pengguna): cincin HIJAU
+        // GANDA yang lebih besar — mudah
+        // dikenali dari jauh; rally lain
+        // tetap cincin emas tunggal.
+        val pemainCincin = sim.pemainKubu()
         for (r in ArrayList(sim.rallies)) {
             if (!r.meluncur) continue
-            renderer.color = Color(0.91f, 0.76f, 0.24f, 0.8f)
-            renderer.circle(r.x, r.y, 158f, 44)
+            if (r.pembentuk === pemainCincin ||
+                sim.beraliansi(
+                    pemainCincin, r.pembentuk
+                )
+            ) {
+                renderer.color =
+                    Color(0.35f, 0.95f, 0.45f, 0.95f)
+                renderer.circle(r.x, r.y, 176f, 48)
+                renderer.color =
+                    Color(0.35f, 0.95f, 0.45f, 0.5f)
+                renderer.circle(r.x, r.y, 198f, 48)
+            } else {
+                renderer.color =
+                    Color(0.91f, 0.76f, 0.24f, 0.8f)
+                renderer.circle(r.x, r.y, 158f, 44)
+            }
         }
         // Cincin pasukan pemain + garis perintah seret.
         val pemain = sim.pemainKubu()

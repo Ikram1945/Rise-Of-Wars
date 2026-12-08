@@ -89,7 +89,7 @@ import kotlin.random.Random
  * serangan gabungan aliansi — dibentuk ke kastil
  * atau pasukan musuh, sekutu bebas gabung dengan
  * sumbangan bebas (berjalan ke kastil pembentuk
- * sebagai konvoi), pembentukan 1 menit, lalu
+ * sebagai konvoi), pembentukan 3 menit, lalu
  * pasukan gabungan 🚩 berangkat; sisa selamatnya
  * pulang proporsional. Tombol Rally ada di panel
  * kastil musuh (di samping Aliansi) dan di panel
@@ -151,6 +151,28 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.7 (RISE-WARS-V8.7, perintah pengguna):
+ * waktu tunggu pembentukan rally naik
+ * 1 menit -> 3 menit (RALLY_TIK_BENTUK
+ * 1818 -> 5454) agar pasukan penyumbang
+ * sempat berkumpul — bersinergi dengan
+ * fix v8.5: konvoi sumbangan kini punya
+ * jangkauan ±12.000 satuan untuk tiba
+ * sebelum rally berangkat, bukan lagi
+ * hampir selalu terlambat. DITAMBAH
+ * (permintaan pengguna yang sama):
+ * GABUNG RALLY BERJALAN — pasukan
+ * lapangan (pemain & bot) yang dekat
+ * (≤300) dengan rally SEKUTU yang sudah
+ * berangkat bisa MELEBUR masuk di tengah
+ * jalan (seluruh pasukan masuk kolam,
+ * tercatat sebagai sumbangan). Di layar
+ * pemain muncul bar melayang "🚩 Gabung"
+ * saat pasukannya dekat; rally sekutu
+ * kini BERTANDA khusus: cincin hijau
+ * ganda di peta & label "🚩 RALLY
+ * SEKUTU" (rally musuh tetap cincin
+ * emas & label biasa).
  * v8.6 (RISE-WARS-V8.6, perintah pengguna:
  * bot lebih pintar — strategi keuangan &
  * baca situasi): (1) BELANJA SURPLUS:
@@ -681,9 +703,20 @@ class SimDunia {
         /** Pasukan pengawal konvoi emas (dari garnisun). */
         const val PENGAWAL_KONVOI = 3_000L
 
-        /** Tahap pembentukan rally: 1 menit ≈ 1818 tik
+        /** Tahap pembentukan rally: 3 menit
+         *  ≈ 5454 tik (v8.7, perintah pengguna:
+         *  1 menit terlalu singkat — rombongan
+         *  sumbangan dari kastil jauh tak sempat
+         *  berkumpul; dengan 3 menit konvoi
+         *  berkecepatan 2,2/tik bisa menempuh
+         *  ±12.000 satuan sebelum berangkat).
          *  (33 ms per tik). */
-        const val RALLY_TIK_BENTUK = 1818
+        const val RALLY_TIK_BENTUK = 5454
+
+        /** Jarak maksimal pasukan lapangan ke
+         *  rally yang SEDANG BERJALAN agar
+         *  bisa melebur masuk (v8.7). */
+        const val JARAK_GABUNG_RALLY = 300f
 
         /** Kecepatan pasukan gabungan rally di peta. */
         const val KECEPATAN_RALLY = 2.6f
@@ -969,7 +1002,7 @@ class SimDunia {
      * target (kastil musuh ATAU pasukan musuh), sekutu
      * lain BOLEH gabung dengan jumlah sumbangan bebas
      * (pasukan berjalan ke kastil pembentuk sebagai
-     * konvoi), tahap pembentukan 1 menit, lalu pasukan
+     * konvoi), tahap pembentukan 3 menit, lalu pasukan
      * gabungan berangkat menyerang bertanda 🚩. Sisa
      * selamatnya pulang ke para penyumbang proporsional.
      */
@@ -3911,7 +3944,7 @@ class SimDunia {
         catatPeristiwa(
             "🚩 ${pembentuk.nama} membentuk RALLY ke " +
                 "${r.namaTarget()}! Sekutu boleh gabung " +
-                "(1 menit)"
+                "(3 menit)"
         )
         return r
     }
@@ -4168,6 +4201,142 @@ class SimDunia {
             "Rally gagal dibentuk"
         }
     }
+
+    /** Bolehkan pasukan kubu ini melebur ke
+     *  rally r yang SEDANG BERJALAN (v8.7,
+     *  perintah pengguna)? Syarat: rally
+     *  sekutu (atau rally sendiri), dan kubu
+     *  tidak sedang terikat rally lain. */
+    fun bisaGabungRallyBerjalan(
+        kubu: Kubu, r: Rally
+    ): Boolean {
+        if (!r.meluncur || !rallies.contains(r)) {
+            return false
+        }
+        if (kubu !== r.pembentuk &&
+            !beraliansi(kubu, r.pembentuk)
+        ) {
+            return false
+        }
+        val terlibat = rallyMelibatkan(kubu)
+        return terlibat == null || terlibat === r
+    }
+
+    /** Leburkan SATU pasukan lapangan ke
+     *  rally sekutu terdekat yang sedang
+     *  berjalan (v8.7): seluruh pasukan
+     *  masuk kolam rally & tercatat sebagai
+     *  sumbangan pemiliknya (sisa selamat
+     *  kembali proporsional saat rally
+     *  bubar, seperti sumbangan biasa). */
+    fun gabungRallyBerjalan(
+        p: PasukanLapangan
+    ): Boolean {
+        val r = rallies
+            .filter {
+                it.meluncur &&
+                    bisaGabungRallyBerjalan(
+                        p.kubu, it
+                    )
+            }
+            .minByOrNull {
+                hypot(it.x - p.x, it.y - p.y)
+            }
+            ?: return false
+        if (hypot(r.x - p.x, r.y - p.y) >
+            JARAK_GABUNG_RALLY
+        ) {
+            return false
+        }
+        return leburKeRally(p, r)
+    }
+
+    /** Inti peleburan pasukan ke rally. */
+    private fun leburKeRally(
+        p: PasukanLapangan, r: Rally
+    ): Boolean {
+        if (p.musnah || p.kolam <= 0L) return false
+        val kubu = p.kubu
+        val jumlah = p.kolam
+        r.kolam += jumlah
+        r.kontribusi[kubu] =
+            (r.kontribusi[kubu] ?: 0L) + jumlah
+        if (p.berkuda) {
+            if (kubu.pasukanKuda === p) {
+                kubu.pasukanKuda = null
+            }
+        } else {
+            if (kubu.pasukan === p) {
+                kubu.pasukan = null
+            }
+        }
+        p.kolam = 0L
+        p.musnah = true
+        catatPeristiwa(
+            "🚩 Pasukan " + kubu.nama +
+                " melebur ke rally " +
+                r.pembentuk.nama + " (" +
+                MesinPerang.formatAngka(jumlah) +
+                " prajurit)"
+        )
+        return true
+    }
+
+    /** Rally sekutu yang sedang berjalan &
+     *  cukup dekat untuk digabungi salah
+     *  satu pasukan pemain (v8.7) — dasar
+     *  bar melayang "Gabung" di layar. */
+    fun rallyBerjalanDekatPemain(): Rally? {
+        val pemain = pemainKubu()
+        return rallies
+            .filter {
+                it.meluncur &&
+                    bisaGabungRallyBerjalan(
+                        pemain, it
+                    )
+            }
+            .filter { r ->
+                pemain.semuaPasukan().any { p ->
+                    !p.musnah && p.kolam > 0L &&
+                        hypot(p.x - r.x, p.y - r.y) <=
+                        JARAK_GABUNG_RALLY
+                }
+            }
+            .minByOrNull { r ->
+                pemain.semuaPasukan()
+                    .minOf {
+                        hypot(it.x - r.x, it.y - r.y)
+                    }
+            }
+    }
+
+    /** Pemain menekan "Gabung" (v8.7):
+     *  leburkan SEMUA pasukan pemain yang
+     *  cukup dekat ke rally sekutu berjalan
+     *  terdekat; null = berhasil. */
+    fun pemainGabungRallyBerjalan(): String? =
+        synchronized(kunci) {
+            val pemain = pemainKubu()
+            val r = rallyBerjalanDekatPemain()
+                ?: return@synchronized "Tidak ada " +
+                    "rally sekutu berjalan di " +
+                    "dekat pasukanmu"
+            var melebur = 0
+            for (p in pemain.semuaPasukan()) {
+                if (!p.musnah && p.kolam > 0L &&
+                    hypot(p.x - r.x, p.y - r.y) <=
+                    JARAK_GABUNG_RALLY &&
+                    leburKeRally(p, r)
+                ) {
+                    melebur++
+                }
+            }
+            if (melebur == 0) {
+                "Pasukanmu belum cukup dekat"
+            } else {
+                null
+            }
+        }
 
     /** Pemain gabung rally yang sedang dibentuk sekutu;
      *  null = berhasil. */
@@ -6204,6 +6373,20 @@ class SimDunia {
                 p.punyaTarget = true
                 return
             }
+        }
+        // LEBUR KE RALLY BERJALAN (v8.7):
+        // rally sekutu sedang lewat di dekat
+        // pasukan bebas kita — sesekali
+        // pasukan melebur masuk
+        // memperkuatnya di tengah jalan.
+        if (!p.kabur &&
+            p.sasaranKerajaan == null &&
+            p.sasaranPasukan == null &&
+            p.kolam >= 10_000L &&
+            Random.nextFloat() < 0.5f &&
+            gabungRallyBerjalan(p)
+        ) {
+            return
         }
         // HOLY (v7.0): sesekali bot berangkat
         // merebut Holy bila sudah terbuka & bukan

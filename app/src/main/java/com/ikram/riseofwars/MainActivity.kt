@@ -316,7 +316,7 @@ class MainActivity : AndroidApplication() {
                     "klanmu yang membentuk rally, muncul " +
                     "pemberitahuan di layarmu dengan tombol " +
                     "ikut. Pasukan " +
-                    "mereka berjalan ke kastilmu, 1 menit " +
+                    "mereka berjalan ke kastilmu, 3 menit " +
                     "berkumpul, lalu pasukan gabungan 🚩 " +
                     "berangkat menghajar target. Sisa " +
                     "selamatnya pulang ke para penyumbang.\n\n" +

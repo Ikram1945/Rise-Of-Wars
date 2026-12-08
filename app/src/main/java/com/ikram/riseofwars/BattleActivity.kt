@@ -96,6 +96,11 @@ class BattleActivity : AndroidApplication() {
     private lateinit var wadahKlanAksi: LinearLayout
     private lateinit var barisUndangan: View
     private lateinit var tvUndangan: TextView
+    private lateinit var barisGabungRallyJalan: View
+    private lateinit var tvGabungRallyJalan: TextView
+    private var gabungRallyJalanId = 0
+    private val gabungRallyDilewatkan =
+        mutableSetOf<Int>()
     private lateinit var barisKabarRally: View
     private lateinit var tvKabarRally: TextView
 
@@ -389,6 +394,35 @@ class BattleActivity : AndroidApplication() {
             findViewById(R.id.wadahKlanAksi)
         barisUndangan = findViewById(R.id.barisUndangan)
         tvUndangan = findViewById(R.id.tvUndangan)
+        barisGabungRallyJalan =
+            findViewById(R.id.barisGabungRallyJalan)
+        tvGabungRallyJalan =
+            findViewById(R.id.tvGabungRallyJalan)
+        findViewById<Button>(R.id.btnGabungRallyJalan)
+            .setOnClickListener {
+                val gagal = game.sim
+                    .pemainGabungRallyBerjalan()
+                if (gagal != null) {
+                    kabarToast(gagal)
+                } else {
+                    kabarToast(
+                        "🚩 Pasukanmu melebur " +
+                            "ke rally!"
+                    )
+                    barisGabungRallyJalan
+                        .visibility = View.GONE
+                }
+            }
+        findViewById<Button>(
+            R.id.btnGabungRallyJalanTutup
+        ).setOnClickListener {
+            if (gabungRallyJalanId != 0) {
+                gabungRallyDilewatkan
+                    .add(gabungRallyJalanId)
+            }
+            barisGabungRallyJalan.visibility =
+                View.GONE
+        }
         barisKabarRally = findViewById(R.id.barisKabarRally)
         tvKabarRally = findViewById(R.id.tvKabarRally)
         panelHoly = findViewById(R.id.panelHoly)
@@ -1289,6 +1323,7 @@ class BattleActivity : AndroidApplication() {
             }
         segarkanBarUndangan()
         segarkanBarRally()
+        segarkanBarGabungRallyJalan()
         if (panelPeringkat.visibility == View.VISIBLE) {
             segarkanPanelPeringkat()
         }
@@ -1462,8 +1497,28 @@ class BattleActivity : AndroidApplication() {
                         if (r == null) {
                             ""
                         } else if (r.meluncur) {
-                            "🚩 RALLY\n" +
-                                MesinPerang.formatAngka(r.kolam)
+                            // TANDA rally sekutu
+                            // (v8.7): label khusus
+                            // agar mudah dikenali
+                            // di peta.
+                            if (r.pembentuk.pemain ||
+                                sim.beraliansi(
+                                    sim.pemainKubu(),
+                                    r.pembentuk
+                                )
+                            ) {
+                                "🚩 RALLY SEKUTU\n" +
+                                    MesinPerang
+                                        .formatAngka(
+                                            r.kolam
+                                        )
+                            } else {
+                                "🚩 RALLY\n" +
+                                    MesinPerang
+                                        .formatAngka(
+                                            r.kolam
+                                        )
+                            }
                         } else {
                             "🚩 RALLY " +
                                 MesinPerang.formatAngka(r.kolam) +
@@ -2138,6 +2193,33 @@ class BattleActivity : AndroidApplication() {
     }
 
     /** Bar kabar rally sekutu klan. */
+    /** Bar melayang GABUNG RALLY BERJALAN
+     *  (v8.7): muncul saat salah satu
+     *  pasukan pemain cukup dekat dengan
+     *  rally sekutu yang SUDAH berangkat —
+     *  sekali ketuk, pasukan melebur masuk
+     *  rally itu di tengah jalan. */
+    private fun segarkanBarGabungRallyJalan() {
+        val sim = game.sim
+        val r = sim.rallyBerjalanDekatPemain()
+        if (r == null ||
+            r.id in gabungRallyDilewatkan
+        ) {
+            barisGabungRallyJalan.visibility =
+                View.GONE
+            gabungRallyJalanId = 0
+            return
+        }
+        gabungRallyJalanId = r.id
+        tvGabungRallyJalan.text =
+            "🚩 Rally " + r.pembentuk.nama +
+                " (" +
+                MesinPerang.formatAngka(r.kolam) +
+                ") lewat di dekat pasukanmu!"
+        barisGabungRallyJalan.visibility =
+            View.VISIBLE
+    }
+
     private fun segarkanBarRally() {
         val sim = game.sim
         val pemain = sim.pemainKubu()
