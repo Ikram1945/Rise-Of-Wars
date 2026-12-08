@@ -55,6 +55,10 @@ class RowGame : ApplicationAdapter() {
      *  tengah peta. */
     var onKetukHoly: (() -> Unit)? = null
 
+    /** Dipanggil saat gerombolan BARBAR diketuk
+     *  (v7.2): indeks gerombolan. */
+    var onKetukBarbar: ((Int) -> Unit)? = null
+
     /** Callback ketukan pada TAMBANG (v4.8): indeks
      *  tambang yang diketuk. */
     var onKetukTambang: ((Int) -> Unit)? = null
@@ -283,9 +287,17 @@ class RowGame : ApplicationAdapter() {
                 hasil.add(InfoLabel(0f, 0f, false))
             }
         }
-        // Label Holy (v7.0): selalu di posisi
-        // terakhir, di atas bangunan suci.
+        // Label Holy (v7.0): di atas bangunan suci.
         hasil.add(proyeksi(sim.holyX, sim.holyY - 190f, v))
+        // Label BARBAR (v7.2): 6 slot sesudah Holy.
+        for (i in 0 until SimDunia.JUMLAH_BARBAR) {
+            val b = sim.barbarans.getOrNull(i)
+            if (b != null && !b.musnah) {
+                hasil.add(proyeksi(b.x, b.y - 110f, v))
+            } else {
+                hasil.add(InfoLabel(0f, 0f, false))
+            }
+        }
         return hasil
     }
 
@@ -408,6 +420,13 @@ class RowGame : ApplicationAdapter() {
             if (!terlihat(pt.x, pt.y)) continue
             gambarPasukanTambang(pt)
         }
+        // Gerombolan BARBAR (v7.2): formasi liar
+        // merah karat, menipis seiring HP-nya.
+        for (b in ArrayList(sim.barbarans)) {
+            if (b.musnah) continue
+            if (!terlihat(b.x, b.y)) continue
+            gambarBarbar(b)
+        }
         // Rally (v4.3): digambar sebagai FORMASI
         // prajurit seperti pasukan biasa — hanya jauh
         // lebih banyak (koreksi pengguna v4.3.1: bukan
@@ -525,6 +544,41 @@ class RowGame : ApplicationAdapter() {
                 pt.x - 20f, pt.y - 36f, 40f * frac, 6f
             )
         }
+    }
+
+    /** Gerombolan BARBAR (v7.2): figur-figur
+     *  merah karat bergerombol; jumlah figur yang
+     *  tampil mengikuti sisa kekuatannya, plus
+     *  bilah HP gelap di bawahnya. */
+    private fun gambarBarbar(b: SimDunia.GerombolanBarbar) {
+        val frac = if (b.kolamAwal > 0L) {
+            b.kolam.toFloat() / b.kolamAwal.toFloat()
+        } else {
+            0f
+        }
+        val jumlah = (b.prajurit.size * frac).toInt()
+            .coerceIn(4, b.prajurit.size)
+        for (i in 0 until jumlah) {
+            val pr = b.prajurit[i]
+            val goyang = if (b.bertarung) {
+                sin(sim.tick * 0.55f + pr.fase * 3f) * 3f
+            } else {
+                sin(sim.tick * 0.4f + pr.fase * 2f) * 1.5f
+            }
+            renderer.color = Color.valueOf("#8E1414")
+            renderer.circle(
+                b.x + pr.tx, b.y + pr.ty + goyang, 7.5f, 9
+            )
+            renderer.color = Color.valueOf("#D7A16A")
+            renderer.circle(
+                b.x + pr.tx, b.y + pr.ty + goyang - 6.5f,
+                4f, 7
+            )
+        }
+        renderer.color = Color.valueOf("#263238")
+        renderer.rect(b.x - 26f, b.y - 62f, 52f, 7f)
+        renderer.color = Color.valueOf("#FF5252")
+        renderer.rect(b.x - 26f, b.y - 62f, 52f * frac, 7f)
     }
 
     /** Bangunan suci HOLY (v7.0): menara emas di
@@ -1297,6 +1351,11 @@ class RowGame : ApplicationAdapter() {
                     ) {
                         // Ketukan pada Holy (v7.0).
                         onKetukHoly?.invoke()
+                    } else if (kenaBarbar(dunia) != null) {
+                        // Ketukan pada BARBAR (v7.2).
+                        onKetukBarbar?.invoke(
+                            kenaBarbar(dunia)!!
+                        )
                     } else {
                         // Terakhir: tambang (v4.8).
                         val kenaTambang = sim.tambangs
@@ -1348,6 +1407,22 @@ class RowGame : ApplicationAdapter() {
             }
             return true
         }
+    }
+
+    /** Indeks gerombolan barbar yang diketuk
+     *  di titik dunia ini, atau null (v7.2). */
+    private fun kenaBarbar(dunia: Vector3): Int? {
+        var hasil: Int? = null
+        var jarakTerbaik = 150f
+        sim.barbarans.forEachIndexed { i, b ->
+            if (b.musnah) return@forEachIndexed
+            val d = hypot(b.x - dunia.x, b.y - dunia.y)
+            if (d < jarakTerbaik) {
+                jarakTerbaik = d
+                hasil = i
+            }
+        }
+        return hasil
     }
 
     private fun keDunia(layarX: Float, layarY: Float): Vector3 {

@@ -151,6 +151,25 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v7.2 (RISE-WARS-V7.2, perbaikan + fitur
+ * pengguna): FIX ConcurrentModification-
+ * Exception di prosesTambang (laporan crash
+ * pengguna: utas UI menambah rombongan saat
+ * utas GL mengiterasi) — semua prosesor
+ * per-tik kini mengiterasi SALINAN daftar
+ * (tambang, konvoi, bubarRally, damage
+ * konvoi). MISI/QUEST: tiap kubu (pemain &
+ * bot) selalu punya 1 misi aktif acak —
+ * buru pasukan, kepung benteng, tambang,
+ * latih, kalahkan barbar — selesai memberi
+ * emas atau buff serang +15% ±3 menit, lalu
+ * berganti misi baru; panelnya ikon baru
+ * (di BattleActivity). GEROMBOLAN BARBAR:
+ * 6 gerombolan liar berkeliaran di peta,
+ * menyerang pasukan terdekat siapa pun,
+ * hadiah emas separuh kekuatan awal bagi
+ * penyumbang damage terbesar; bot aktif
+ * memburunya; diketuk = perintah buru.
  * v7.1 (RISE-WARS-V7.1, perbaikan pengguna):
  * perebutan tambang terlalu parah & spam
  * pengiriman bot — tambang diperbanyak
@@ -455,6 +474,24 @@ class SimDunia {
         /** Lama perisai sesudah teleport (10 mnt). */
         const val TIK_PERISAI = 18_200L
 
+        /** Jumlah gerombolan barbar di peta. */
+        const val JUMLAH_BARBAR = 6
+
+        /** Kecepatan gerak gerombolan barbar
+         *  (sedikit di bawah pasukan biasa —
+         *  masih bisa dikejar & ditinggalkan). */
+        const val KECEPATAN_BARBAR = 2.2f
+
+        /** Jenis-jenis MISI (v7.2). */
+        const val MISI_BURU = 0
+        const val MISI_KEPUNG = 1
+        const val MISI_TAMBANG = 2
+        const val MISI_BARBAR = 3
+        const val MISI_LATIH = 4
+
+        /** Lama buff hadiah misi (±3 menit). */
+        const val TIK_BUFF_MISI = 5_400L
+
         /** Maks rombongan tambang per kerajaan
          *  (v7.0: 1 -> 5; v7.1: turun menjadi 3
          *  atas perintah pengguna — perebutan
@@ -542,6 +579,10 @@ class SimDunia {
 
         /** Sedang diperintah menyerang HOLY (v7.0). */
         var sasaranHoly: Boolean = false
+
+        /** Gerombolan barbar yang sedang diburu
+         *  pasukan ini (v7.2). */
+        var sasaranBarbar: GerombolanBarbar? = null
 
         /** Perintah BARIS MASUK (v4.2): kerajaan kawan yang
          *  sedang dituju untuk dimasuki — pasukan berjalan
@@ -672,6 +713,61 @@ class SimDunia {
      * bila hancur, isi sakunya dirampas penyerang
      * terkuat.
      */
+    /** Gerombolan BARBAR (v7.2): pasukan liar
+     *  yang berkeliaran di peta, menyerang pasukan
+     *  terdekat dari kerajaan MANA pun. Siapa pun
+     *  yang mengalahkannya (penyumbang damage
+     *  terbesar) menerima hadiah emas. */
+    class GerombolanBarbar(
+        var x: Float,
+        var y: Float,
+        var kolam: Long,
+        val kolamAwal: Long
+    ) {
+        var targetX: Float = x
+        var targetY: Float = y
+        var musnah: Boolean = false
+        var bertarung: Boolean = false
+        var arah: Float = 0f
+
+        /** Damage yang diterima dari tiap kubu
+         *  (indeks -> total) untuk menentukan
+         *  pemenang hadiah. */
+        val damageDari = mutableMapOf<Int, Long>()
+
+        /** Figur visual (dihitung dari kolam). */
+        val prajurit = mutableListOf<PrajuritKecil>()
+
+        init {
+            var slot = 0
+            for (baris in 0 until 8) {
+                for (kolom in 0 until 8) {
+                    val sx = (kolom - 3.5f) * 13f
+                    val sy = (baris - 3.5f) * 13f
+                    prajurit.add(
+                        PrajuritKecil(
+                            slot, sx, sy, sx, sy,
+                            Random.nextFloat() * 6.28f
+                        )
+                    )
+                    slot++
+                }
+            }
+        }
+    }
+
+    /** Satu MISI/QUEST aktif (v7.2): jenis,
+     *  target progres, nilai dasar penghitung
+     *  saat misi diberikan, dan hadiahnya
+     *  (emas ATAU buff serang sementara). */
+    class MisiAktif(
+        val jenis: Int,
+        val target: Long,
+        val dasar: Long,
+        val hadiahEmas: Long,
+        val hadiahBuff: Boolean
+    )
+
     class PasukanTambang(
         val pemilik: Kubu,
         val tambang: Tambang,
@@ -790,6 +886,22 @@ class SimDunia {
         /** Tik terakhir kubu ini membentuk rally. */
         var tikRallyTerakhir: Long = -100_000L
 
+        /** Penghitung seumur pertempuran untuk
+         *  MISI (v7.2): damage HP kerajaan musuh,
+         *  hasil tambang, pasukan dilatih, dan
+         *  gerombolan barbar yang dikalahkan. */
+        var totalDamageKerajaan: Long = 0L
+        var totalHasilTambang: Long = 0L
+        var totalLatih: Long = 0L
+        var totalBarbarDikalahkan: Long = 0L
+
+        /** Misi aktif kubu ini (v7.2). */
+        var misi: MisiAktif? = null
+
+        /** Buff serang hadiah misi aktif sampai
+         *  tik ini (v7.2). */
+        var buffMisiSampai: Long = 0L
+
         /** Tik terakhir bot ini diperintah ke
          *  Holy (jeda AI Holy, v7.0). */
         var tikHolyTerakhir: Long = -100_000L
@@ -903,6 +1015,14 @@ class SimDunia {
 
     /** Rombongan penambang yang sedang aktif. */
     val pasukanTambangs = mutableListOf<PasukanTambang>()
+
+    /** Gerombolan BARBAR yang hidup di peta
+     *  (v7.2). Jumlahnya dijaga tetap; yang kalah
+     *  digantikan gerombolan baru di tempat lain. */
+    val barbarans = mutableListOf<GerombolanBarbar>()
+
+    /** Tik terakhir gerombolan barbar baru muncul. */
+    private var tikBarbarTerakhir: Long = 0L
 
     private val daftarPeristiwa = mutableListOf<String>()
 
@@ -1452,11 +1572,13 @@ class SimDunia {
         prosesRally()
         prosesLatih()
         prosesTambang()
+        prosesBarbar()
         if (tick % TICK_DAMAGE == 0L) {
             terapkanDamage(terlibat)
             rekrutmen()
             periksaEraKlan()
             periksaHoly()
+            periksaMisi()
         }
         keputusanAI()
         for (kubu in kubus) {
@@ -1534,6 +1656,7 @@ class SimDunia {
         } else {
             k.garnisun += jumlah
         }
+        kubu.totalLatih += jumlah
         return true
     }
 
@@ -1792,6 +1915,25 @@ class SimDunia {
                 .append(nama.replace("|", "/"))
                 .append('\n')
         }
+        for (kubu in kubus) {
+            val m = kubu.misi ?: continue
+            sb.append("MISI|").append(kubu.indeks)
+                .append('|').append(m.jenis)
+                .append('|').append(m.target)
+                .append('|').append(m.dasar)
+                .append('|').append(m.hadiahEmas)
+                .append('|')
+                .append(if (m.hadiahBuff) 1 else 0)
+                .append('\n')
+        }
+        for (b in barbarans) {
+            if (b.musnah) continue
+            sb.append("BARBAR|").append(b.x)
+                .append('|').append(b.y)
+                .append('|').append(b.kolam)
+                .append('|').append(b.kolamAwal)
+                .append('\n')
+        }
         sb.append("HOLY|").append(holyHp)
             .append('|').append(holyPemilikIndeks)
             .append('\n')
@@ -1815,6 +1957,13 @@ class SimDunia {
                 .append('|').append(kubu.pasukanSakit)
                 .append('|').append(kubu.pasukanSakitKuda)
                 .append('|').append(kubu.klanId)
+                .append('|')
+                .append(kubu.totalDamageKerajaan)
+                .append('|').append(kubu.totalHasilTambang)
+                .append('|').append(kubu.totalLatih)
+                .append('|')
+                .append(kubu.totalBarbarDikalahkan)
+                .append('|').append(kubu.buffMisiSampai)
                 .append('\n')
             val k = kubu.kerajaan
             sb.append("KERAJAAN|").append(kubu.indeks)
@@ -1951,6 +2100,8 @@ class SimDunia {
         var perangBaru = false
         var eraKlanBaru = false
         val namaKlanBaru = mutableMapOf<Int, String>()
+        val dataMisi = mutableListOf<List<String>>()
+        val dataBarbar = mutableListOf<List<String>>()
         var holyHpBaru = HOLY_HP_MAKS
         var holyPemilikBaru = -1
         var totalAwalBaru = totalAwalSemua
@@ -1968,6 +2119,8 @@ class SimDunia {
                     "TIK" -> tikBaru = f[1].toLong()
                     "PERANG" -> perangBaru = f[1] == "1"
                     "KLANERA" -> eraKlanBaru = f[1] == "1"
+                    "MISI" -> dataMisi.add(f)
+                    "BARBAR" -> dataBarbar.add(f)
                     "KLAN" -> namaKlanBaru[f[1].toInt()] =
                         f.getOrNull(2) ?: ""
                     "HOLY" -> {
@@ -1999,6 +2152,16 @@ class SimDunia {
                             f.getOrNull(9)?.toLong() ?: 0L
                         kubu.klanId =
                             f.getOrNull(10)?.toInt() ?: 0
+                        kubu.totalDamageKerajaan =
+                            f.getOrNull(11)?.toLong() ?: 0L
+                        kubu.totalHasilTambang =
+                            f.getOrNull(12)?.toLong() ?: 0L
+                        kubu.totalLatih =
+                            f.getOrNull(13)?.toLong() ?: 0L
+                        kubu.totalBarbarDikalahkan =
+                            f.getOrNull(14)?.toLong() ?: 0L
+                        kubu.buffMisiSampai =
+                            f.getOrNull(15)?.toLong() ?: 0L
                     }
                     "KERAJAAN" -> {
                         val k = kubus[f[1].toInt()].kerajaan
@@ -2042,6 +2205,26 @@ class SimDunia {
         holyPemilikIndeks = holyPemilikBaru
         namaKlan.clear()
         namaKlan.putAll(namaKlanBaru)
+        for (f in dataMisi) {
+            val kubu = kubus.getOrNull(f[1].toInt())
+                ?: continue
+            kubu.misi = MisiAktif(
+                f[2].toInt(), f[3].toLong(),
+                f[4].toLong(), f[5].toLong(),
+                f[6] == "1"
+            )
+        }
+        if (dataBarbar.isNotEmpty()) {
+            barbarans.clear()
+            for (f in dataBarbar) {
+                barbarans.add(
+                    GerombolanBarbar(
+                        f[1].toFloat(), f[2].toFloat(),
+                        f[3].toLong(), f[4].toLong()
+                    )
+                )
+            }
+        }
         undanganPemain.clear()
         undanganBot.clear()
         totalAwalSemua = totalAwalBaru
@@ -2329,13 +2512,122 @@ class SimDunia {
     }
 
     /** Gerak, hasil & penyerahan rombongan tambang. */
+    // ===== GEROMBOLAN BARBAR (v7.2) =====
+
+    /** Kekuatan gerombolan barbar baru: tumbuh
+     *  seiring umur permainan (awal ±20 rb,
+     *  akhir bisa ±90 rb). */
+    private fun kekuatanBarbarBaru(): Long =
+        min(
+            90_000L,
+            18_000L + tick / 300L +
+                Random.nextLong(0L, 12_001L)
+        )
+
+    /** Posisi acak yang jauh dari semua kastil
+     *  & dari Holy. */
+    private fun posisiBarbarBaru(): Pair<Float, Float> {
+        repeat(12) {
+            val x = 500f + Random.nextFloat() *
+                (DUNIA - 1000f)
+            val y = 500f + Random.nextFloat() *
+                (DUNIA - 1000f)
+            val jauhKastil = kubus.all {
+                hypot(it.kerajaan.x - x, it.kerajaan.y - y) >
+                    900f
+            }
+            val jauhHoly = hypot(
+                holyX - x, holyY - y
+            ) > 900f
+            if (jauhKastil && jauhHoly) return x to y
+        }
+        return (800f + Random.nextFloat() * 2000f) to
+            (800f + Random.nextFloat() * 2000f)
+    }
+
+    /** Munculkan satu gerombolan barbar baru. */
+    private fun spawnBarbar() {
+        val (x, y) = posisiBarbarBaru()
+        val kuat = kekuatanBarbarBaru()
+        val b = GerombolanBarbar(x, y, kuat, kuat)
+        b.targetX = 500f + Random.nextFloat() *
+            (DUNIA - 1000f)
+        b.targetY = 500f + Random.nextFloat() *
+            (DUNIA - 1000f)
+        barbarans.add(b)
+        tikBarbarTerakhir = tick
+    }
+
+    /** Gerak & pemeliharaan gerombolan barbar:
+     *  berkeliaran, mengejar pasukan terdekat
+     *  dalam ±750, dan muncul pengganti (±20
+     *  detik sesudah jumlahnya berkurang). */
+    private fun prosesBarbar() {
+        if (barbarans.size < JUMLAH_BARBAR &&
+            tick - tikBarbarTerakhir > 600L
+        ) {
+            spawnBarbar()
+        }
+        for (b in barbarans.toList()) {
+            if (b.musnah) {
+                barbarans.remove(b)
+                continue
+            }
+            // Pasukan lapangan terdekat (siapa pun).
+            var terdekat: PasukanLapangan? = null
+            var jarakTerdekat = Float.MAX_VALUE
+            for (kubu in kubus) {
+                for (p in kubu.semuaPasukan()) {
+                    if (p.musnah || p.kolam <= 0L) continue
+                    val d = hypot(p.x - b.x, p.y - b.y)
+                    if (d < jarakTerdekat) {
+                        jarakTerdekat = d
+                        terdekat = p
+                    }
+                }
+            }
+            val buruan = terdekat
+            if (buruan != null && jarakTerdekat < 750f) {
+                b.targetX = buruan.x
+                b.targetY = buruan.y
+            } else if (hypot(
+                    b.targetX - b.x, b.targetY - b.y
+                ) < 80f
+            ) {
+                b.targetX = 500f + Random.nextFloat() *
+                    (DUNIA - 1000f)
+                b.targetY = 500f + Random.nextFloat() *
+                    (DUNIA - 1000f)
+            }
+            val dx = b.targetX - b.x
+            val dy = b.targetY - b.y
+            val jarak = hypot(dx, dy)
+            if (jarak > 4f) {
+                val cepat = if (b.bertarung) {
+                    KECEPATAN_BARBAR * 0.45f
+                } else {
+                    KECEPATAN_BARBAR
+                }
+                val langkahJarak = min(cepat, jarak)
+                b.x += dx / jarak * langkahJarak
+                b.y += dy / jarak * langkahJarak
+                b.arah = atan2(dy, dx)
+            }
+            b.bertarung = buruan != null &&
+                jarakTerdekat <
+                JARAK_TEMPUR + 30f
+        }
+    }
+
     private fun prosesTambang() {
-        val it = pasukanTambangs.iterator()
-        while (it.hasNext()) {
-            val pt = it.next()
+        // Iterasi SALINAN (fix CME v7.2): tombol
+        // panel di utas UI bisa menambah rombongan
+        // baru kapan saja; iterasi langsung akan
+        // meledak ConcurrentModificationException.
+        for (pt in pasukanTambangs.toList()) {
             val rumah = pt.pemilik.kerajaan
             if (pt.musnah || rumah.hancur) {
-                it.remove()
+                pasukanTambangs.remove(pt)
                 continue
             }
             when (pt.status) {
@@ -2454,6 +2746,7 @@ class SimDunia {
                             }
                         }
                         pt.pemilik.emas += hasil - upeti
+                        pt.pemilik.totalHasilTambang += hasil
                         rumah.garnisun += pt.kolam
                         if (pt.pemilik.pemain) {
                             catatPeristiwa(
@@ -2464,7 +2757,7 @@ class SimDunia {
                                     ) + " masuk kasmu!"
                             )
                         }
-                        it.remove()
+                        pasukanTambangs.remove(pt)
                     } else {
                         pt.x += dx / jarak * KECEPATAN_TAMBANG
                         pt.y += dy / jarak * KECEPATAN_TAMBANG
@@ -2498,6 +2791,7 @@ class SimDunia {
                     k.akumLatih -= 1f
                     k.antreanLatih--
                     k.garnisun++
+                    kubu.totalLatih++
                 }
             }
             // Antrean berkuda berjalan sejajar (v5.5).
@@ -2509,6 +2803,7 @@ class SimDunia {
                     k.akumLatihKuda -= 1f
                     k.antreanLatihKuda--
                     k.garnisunKuda++
+                    kubu.totalLatih++
                 }
             }
         }
@@ -2758,6 +3053,118 @@ class SimDunia {
      *  kerajaan ber-POWER tertinggi mendirikan
      *  klannya masing-masing. Dipanggil berkala
      *  dari langkah inti seperti event lainnya. */
+    // ===== MISI / QUEST (v7.2) =====
+
+    /** Nilai penghitung sebuah jenis misi. */
+    fun nilaiMisi(kubu: Kubu, jenis: Int): Long =
+        when (jenis) {
+            MISI_BURU -> kubu.totalMembunuh
+            MISI_KEPUNG -> kubu.totalDamageKerajaan
+            MISI_TAMBANG -> kubu.totalHasilTambang
+            MISI_BARBAR -> kubu.totalBarbarDikalahkan
+            else -> kubu.totalLatih
+        }
+
+    /** Nama & deskripsi singkat sebuah misi. */
+    fun deskripsiMisi(m: MisiAktif): String =
+        when (m.jenis) {
+            MISI_BURU ->
+                "⚔️ Buru " +
+                    MesinPerang.formatAngka(m.target) +
+                    " prajurit musuh di medan perang"
+            MISI_KEPUNG ->
+                "🏰 Hancurkan " +
+                    MesinPerang.formatAngka(m.target) +
+                    " HP benteng musuh (sampai teleport pun boleh)"
+            MISI_TAMBANG ->
+                "⛏️ Kumpulkan " +
+                    MesinPerang.formatAngka(m.target) +
+                    " emas dari hasil tambang"
+            MISI_BARBAR ->
+                "🪓 Kalahkan " + m.target +
+                    " gerombolan BARBAR"
+            else ->
+                "🎖️ Latih " +
+                    MesinPerang.formatAngka(m.target) +
+                    " prajurit baru"
+        }
+
+    /** Teks hadiah sebuah misi. */
+    fun teksHadiahMisi(m: MisiAktif): String =
+        if (m.hadiahBuff) {
+            "⚡ Buff serang +15% selama ±3 menit"
+        } else {
+            "🪙 " + MesinPerang.formatAngka(
+                m.hadiahEmas
+            ) + " emas"
+        }
+
+    /** Buat misi acak baru untuk kubu ini. */
+    private fun buatMisi(kubu: Kubu) {
+        val jenis = Random.nextInt(5)
+        val m = when (jenis) {
+            MISI_BURU -> MisiAktif(
+                jenis, 30_000L,
+                kubu.totalMembunuh, 30_000L, false
+            )
+            MISI_KEPUNG -> MisiAktif(
+                jenis, 120_000L,
+                kubu.totalDamageKerajaan, 45_000L, false
+            )
+            MISI_TAMBANG -> MisiAktif(
+                jenis, 60_000L,
+                kubu.totalHasilTambang, 0L, true
+            )
+            MISI_BARBAR -> MisiAktif(
+                jenis, 2L,
+                kubu.totalBarbarDikalahkan, 35_000L, false
+            )
+            else -> MisiAktif(
+                jenis, 40_000L,
+                kubu.totalLatih, 0L, true
+            )
+        }
+        kubu.misi = m
+        if (kubu.pemain) {
+            catatPeristiwa(
+                "📜 MISI BARU: " + deskripsiMisi(m) +
+                    " — hadiah: " + teksHadiahMisi(m)
+            )
+        }
+    }
+
+    /** Periksa penyelesaian misi semua kubu
+     *  (dipanggil per tik kerusakan). Misi yang
+     *  selesai memberi hadiah & langsung diganti
+     *  misi acak berikutnya. Bot juga menjalankannya. */
+    private fun periksaMisi() {
+        for (kubu in kubus) {
+            val m = kubu.misi
+            if (m == null) {
+                buatMisi(kubu)
+                continue
+            }
+            val progres = nilaiMisi(kubu, m.jenis) - m.dasar
+            if (progres >= m.target) {
+                if (m.hadiahBuff) {
+                    kubu.buffMisiSampai =
+                        tick + TIK_BUFF_MISI
+                } else {
+                    kubu.emas += m.hadiahEmas
+                }
+                if (kubu.pemain) {
+                    catatPeristiwa(
+                        "🎉 MISI SELESAI: " +
+                            deskripsiMisi(m) +
+                            " — hadiahmu: " +
+                            teksHadiahMisi(m) + "!"
+                    )
+                }
+                buatMisi(kubu)
+            }
+        }
+    }
+
     /** Pembukaan HOLY (v7.0): peringatan ±100
      *  detik sebelum jam pertama berakhir, lalu
      *  pengumuman saat wilayah tengah terbuka. */
@@ -2786,6 +3193,41 @@ class SimDunia {
 
     /** Perintah menyerang Holy untuk satu pasukan
      *  (dipakai pemain lewat panel & AI bot). */
+    /** Perintah memburu gerombolan barbar (v7.2). */
+    fun perintahSerangBarbar(
+        p: PasukanLapangan, b: GerombolanBarbar
+    ) {
+        p.sasaranBarbar = b
+        p.sasaranPasukan = null
+        p.sasaranKerajaan = null
+        p.sasaranHoly = false
+        p.mauMasuk = null
+        p.punyaTarget = true
+        p.targetX = b.x
+        p.targetY = b.y
+    }
+
+    /** Perintah pemain menyerang barbar dari
+     *  ketukan di peta; mengembalikan pesan error
+     *  atau null bila perintah terkirim. */
+    fun pemainSerangBarbar(indeks: Int): String? {
+        val b = barbarans.getOrNull(indeks)
+            ?: return "Gerombolan itu sudah lenyap."
+        val pemain = pemainKubu()
+        val p = when {
+            pemain.pasukan != null &&
+                !pemain.pasukan!!.musnah ->
+                pemain.pasukan!!
+            pemain.pasukanKuda != null &&
+                !pemain.pasukanKuda!!.musnah ->
+                pemain.pasukanKuda!!
+            else -> return "Keluarkan pasukanmu dulu " +
+                "untuk memburu barbar."
+        }
+        perintahSerangBarbar(p, b)
+        return null
+    }
+
     fun perintahSerangHoly(p: PasukanLapangan) {
         p.mauMasuk = null
         p.sasaranPasukan = null
@@ -3208,7 +3650,7 @@ class SimDunia {
      *  pengumpul yang masih di jalan berbalik pulang. */
     private fun bubarRally(r: Rally, sebab: String) {
         rallies.remove(r)
-        for (kv in konvois) {
+        for (kv in konvois.toList()) {
             if (kv.untukRally === r) {
                 kv.untukRally = null
                 kv.tujuan = kv.dari.kerajaan
@@ -3589,11 +4031,11 @@ class SimDunia {
 
     /** Gerak & penyerahan konvoi, per tik sim. */
     private fun gerakkanKonvoi() {
-        val it = konvois.iterator()
-        while (it.hasNext()) {
-            val kv = it.next()
+        // Iterasi SALINAN (fix CME v7.2, pola sama
+        // seperti prosesTambang).
+        for (kv in konvois.toList()) {
             if (kv.musnah || kv.tujuan.hancur) {
-                it.remove()
+                konvois.remove(kv)
                 continue
             }
             val tujuan = kv.tujuan
@@ -3617,7 +4059,7 @@ class SimDunia {
                                 ) + ")"
                         )
                     }
-                    it.remove()
+                    konvois.remove(kv)
                     continue
                 }
                 tujuan.kubu.emas += kv.muatanEmas
@@ -3633,7 +4075,7 @@ class SimDunia {
                         }
                     )
                 }
-                it.remove()
+                konvois.remove(kv)
                 continue
             }
             kv.x += dx / jarak * KECEPATAN_KONVOI
@@ -3671,6 +4113,14 @@ class SimDunia {
     private fun multBuffHoly(kubu: Kubu): Float =
         if (holyPemilik() === kubu) BUFF_HOLY_SERANG
         else 1f
+
+    /** Pengali serang TOTAL (v7.2): buff Holy
+     *  dikali buff hadiah MISI (+15% selama
+     *  ±3 menit sesudah sebuah misi selesai). */
+    private fun multSerang(kubu: Kubu): Float =
+        multBuffHoly(kubu) *
+            if (tick < kubu.buffMisiSampai) 1.15f
+            else 1f
 
     /** Perisai (v7.0): kerajaan berperisai yang
      *  pasukannya MENYERANG pihak lain kehilangan
@@ -3729,7 +4179,12 @@ class SimDunia {
         for (kubu in kubus) {
             val p = kubu.pasukan ?: continue
             if (p.musnah) continue
-            val kini = terlibat[p]?.isNotEmpty() == true
+            val kini = terlibat[p]?.isNotEmpty() == true ||
+                barbarans.any {
+                    !it.musnah &&
+                        hypot(it.x - p.x, it.y - p.y) <=
+                        JARAK_TEMPUR + 30f
+                }
             if (kini && !p.bertarung && p.momentum > 0.2f) {
                 p.bonusAwal = p.momentum
                 p.bonusSisa = 90
@@ -3767,6 +4222,16 @@ class SimDunia {
                 }
             }
             // Kejar sasaran bergerak.
+            val sb = p.sasaranBarbar
+            if (sb != null) {
+                if (sb.musnah) {
+                    p.sasaranBarbar = null
+                } else {
+                    p.targetX = sb.x
+                    p.targetY = sb.y
+                    p.punyaTarget = true
+                }
+            }
             val sp = p.sasaranPasukan
             if (sp != null) {
                 if (sp.musnah ||
@@ -3951,7 +4416,7 @@ class SimDunia {
             for (s in sasaran) {
                 val dmg = MesinPerang.korban(
                     p.kolam, multMom,
-                    multAkhir * multBuffHoly(p.kubu),
+                    multAkhir * multSerang(p.kubu),
                     sasaran.size,
                     Random.nextDouble(0.75, 1.25)
                 )
@@ -3976,11 +4441,12 @@ class SimDunia {
                             (deltaGarnisun[s] ?: 0L) + dmg
                         val chip = MesinPerang.damageHpKerajaan(
                             p.kolam,
-                            multAkhir * multBuffHoly(p.kubu),
+                            multAkhir * multSerang(p.kubu),
                             s.garnisun + s.tamuTotal() <= 0L,
                             Random.nextDouble(0.85, 1.15)
                         )
                         deltaHp[s] = (deltaHp[s] ?: 0L) + chip
+                        p.kubu.totalDamageKerajaan += chip
                         // JARAHAN (v3): sebagian harta korban
                         // mengalir ke penyerang saat itu juga.
                         // Brankas (v5): hanya emas DI ATAS
@@ -4018,7 +4484,7 @@ class SimDunia {
             for (a in penyerang) {
                 val dmg = MesinPerang.korban(
                     poolDef, 1f,
-                    multAkhir * multBuffHoly(kubu),
+                    multAkhir * multSerang(kubu),
                     penyerang.size,
                     Random.nextDouble(0.75, 1.25)
                 )
@@ -4043,7 +4509,7 @@ class SimDunia {
         val deltaKonvoi = mutableMapOf<UnitKonvoi, Long>()
         val penyerangKonvoi =
             mutableMapOf<UnitKonvoi, List<PasukanLapangan>>()
-        for (kv in konvois) {
+        for (kv in konvois.toList()) {
             if (kv.musnah) continue
             val penyerang = kubus
                 .filter {
@@ -4060,7 +4526,7 @@ class SimDunia {
             for (a in penyerang) {
                 val keKonvoi = MesinPerang.korban(
                     a.kolam, 1f,
-                    multAkhir * multBuffHoly(a.kubu),
+                    multAkhir * multSerang(a.kubu),
                     penyerang.size,
                     Random.nextDouble(0.75, 1.25)
                 )
@@ -4084,6 +4550,49 @@ class SimDunia {
         // penambang membalas. Bila hancur, isi sakunya
         // dirampas penyerang terkuat.
         val deltaTambang = mutableMapOf<PasukanTambang, Long>()
+        // Damage ke gerombolan BARBAR (v7.2).
+        val deltaBarbar =
+            mutableMapOf<GerombolanBarbar, Long>()
+        // ===== BARBAR (v7.2): pasukan lapangan di
+        // sekitar gerombolan barbar menyerangnya;
+        // barbar membalas ke SEMUA penyerangnya.
+        for (b in barbarans) {
+            if (b.musnah) continue
+            val penyerangB = kubus
+                .flatMap { it.semuaPasukan() }
+                .filter {
+                    !it.musnah && it.kolam > 0L &&
+                        hypot(it.x - b.x, it.y - b.y) <=
+                        JARAK_TEMPUR
+                }
+            if (penyerangB.isEmpty()) continue
+            for (p in penyerangB) {
+                val dmgB = MesinPerang.korban(
+                    p.kolam, 1f,
+                    multAkhir * multSerang(p.kubu),
+                    penyerangB.size,
+                    Random.nextDouble(0.85, 1.15)
+                ).coerceAtMost(b.kolam)
+                if (dmgB > 0L) {
+                    deltaBarbar[b] =
+                        (deltaBarbar[b] ?: 0L) + dmgB
+                    b.damageDari[p.kubu.indeks] =
+                        (b.damageDari[p.kubu.indeks]
+                            ?: 0L) + dmgB
+                    p.kubu.totalMembunuh += dmgB
+                    periksaPerisaiPenyerang(p.kubu)
+                }
+                val balasB = MesinPerang.korban(
+                    b.kolam, 1f, multAkhir,
+                    penyerangB.size,
+                    Random.nextDouble(0.85, 1.15)
+                )
+                if (balasB > 0L) {
+                    deltaPasukan[p] =
+                        (deltaPasukan[p] ?: 0L) + balasB
+                }
+            }
+        }
         val penyerangTambang =
             mutableMapOf<PasukanTambang, List<PasukanLapangan>>()
         val penyerangPartai =
@@ -4106,7 +4615,7 @@ class SimDunia {
             for (a in penyerang) {
                 val keTambang = MesinPerang.korban(
                     a.kolam, 1f,
-                    multAkhir * multBuffHoly(a.kubu),
+                    multAkhir * multSerang(a.kubu),
                     penyerang.size,
                     Random.nextDouble(0.75, 1.25)
                 )
@@ -4196,7 +4705,7 @@ class SimDunia {
                         (deltaPasukan[p] ?: 0L) + dmgBalik
                     val dmg = MesinPerang.korban(
                         p.kolam, 1f,
-                        multAkhir * multBuffHoly(p.kubu),
+                        multAkhir * multSerang(p.kubu),
                         1, Random.nextDouble(0.75, 1.25)
                     )
                     deltaHoly += dmg
@@ -4374,6 +4883,40 @@ class SimDunia {
                     )
                     repeat(16) {
                         tambahPartikel(holyX, holyY)
+                    }
+                }
+            }
+        }
+        // Terapkan kerusakan BARBAR (v7.2): yang
+        // habis HP-nya runtuh; penyumbang damage
+        // terbesar menerima hadiah emas separuh
+        // kekuatan awal gerombolan.
+        for ((b, dB) in deltaBarbar) {
+            if (b.musnah) continue
+            b.kolam = max(0L, b.kolam - dB)
+            if (b.kolam == 0L) {
+                b.musnah = true
+                val pemenangIndeks = b.damageDari
+                    .maxByOrNull { it.value }?.key
+                val pemenang = pemenangIndeks?.let {
+                    kubus.getOrNull(it)
+                }
+                if (pemenang != null) {
+                    val hadiah = b.kolamAwal / 2L
+                    pemenang.emas += hadiah
+                    pemenang.totalBarbarDikalahkan++
+                    catatPeristiwa(
+                        "🪓 Gerombolan BARBAR (" +
+                            MesinPerang.formatAngka(
+                                b.kolamAwal
+                            ) + " prajurit) dihancurkan " +
+                            pemenang.nama + "! Hadiah " +
+                            "🪙 " + MesinPerang.formatAngka(
+                                hadiah
+                            ) + " emas."
+                    )
+                    repeat(10) {
+                        tambahPartikel(b.x, b.y)
                     }
                 }
             }
@@ -5115,6 +5658,33 @@ class SimDunia {
             return
         }
         if (p.bertarung) return
+        // Buru BARBAR (v7.2): hadiah emasnya
+        // menggiurkan — kebanyakan bot menyikat
+        // gerombolan terdekat yang masih sanggup
+        // dikalahkannya, sebelum memburu pasukan
+        // kerajaan lain & Holy.
+        val barbarSasaran = p.sasaranBarbar
+        if (barbarSasaran != null) {
+            if (!barbarSasaran.musnah) return
+            p.sasaranBarbar = null
+        }
+        val jangkauanBarbar = when (kubu.gayaMain) {
+            GAYA_BARBAR -> 2_600f
+            GAYA_BERTAHAN -> 1_200f
+            else -> 2_200f
+        }
+        val barbarDekat = barbarans
+            .filter { !it.musnah }
+            .minByOrNull { hypot(it.x - p.x, it.y - p.y) }
+        if (barbarDekat != null &&
+            hypot(barbarDekat.x - p.x, barbarDekat.y - p.y) <
+                jangkauanBarbar &&
+            barbarDekat.kolam <
+                (p.kolam * 13L / 10L).coerceAtLeast(1L)
+        ) {
+            perintahSerangBarbar(p, barbarDekat)
+            return
+        }
         // Lemah tanpa bertarung: pulang mengisi
         // garnisun (ambang mundur tetap 25%).
         val batasMundur = 0.25

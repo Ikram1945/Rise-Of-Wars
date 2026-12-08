@@ -282,6 +282,24 @@ class MainActivity : AndroidApplication() {
                     "musuh di jalan bisa menghancurkannya dan " +
                     "merampas emasnya. Kirim emas HANYA bisa " +
                     "ke sekutu, lewat profil kerajaannya.\n\n" +
+                    "📜 MISI/QUEST (ikon 📜): selalu ada " +
+                    "satu misi aktif — memburu pasukan " +
+                    "musuh, menghancurkan HP benteng, " +
+                    "menambang, melatih, atau mengalahkan " +
+                    "BARBAR. Selesai = hadiah emas atau " +
+                    "buff serang +15% selama ±3 menit, " +
+                    "lalu misi baru muncul. Bot pun " +
+                    "menjalankan misi yang sama!\n\n" +
+                    "🪓 GEROMBOLAN BARBAR: pasukan liar " +
+                    "merah karat yang berkeliaran di peta " +
+                    "dan menyerang pasukan terdekat dari " +
+                    "kerajaan mana pun. Ketuk mereka " +
+                    "untuk memerintahkan pasukanmu " +
+                    "memburunya — siapa yang paling " +
+                    "banyak merusaknya saat ia tumbang " +
+                    "menerima hadiah emas separuh " +
+                    "kekuatannya. Bot juga sering " +
+                    "memburu mereka.\n\n" +
                     "🚩 RALLY: serangan gabungan klanmu! " +
                     "Dari profil kastil musuh (tombol Rally) " +
                     "atau profil pasukan musuh " +
