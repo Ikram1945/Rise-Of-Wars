@@ -151,6 +151,24 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.12 (RISE-WARS-V8.12, perintah
+ * pengguna): EVENT PERDAMAIAN ACAK —
+ * sesekali (peluang 3%/menit sesudah
+ * jeda ±20 menit; tak bisa dipastikan)
+ * masa damai 10 menit dimulai &
+ * diumumkan (peringatan ±1 menit
+ * sebelum berakhir + kabar penutup;
+ * hitung mundur tampil di HUD).
+ * Selama damai: bot tidak deploy, tidak
+ * berburu/mengepung/LK/rally — perintah
+ * kepung yang berjalan dibatalkan &
+ * pasukan pulang; fokus menambang,
+ * melatih, menyembuhkan, menabung.
+ * Membela diri, menolong sekutu yang
+ * diserang & berburu barbar tetap
+ * jalan — yang mulai duluan tetap
+ * dilawan. Pemain bebas (tak dipaksa).
+ * Keadaan event tersimpan (baris DAMAI).
  * v8.11 (RISE-WARS-V8.11, perintah
  * pengguna): KONVOI RALLY MENGEJAR —
  * (1) rombongan sumbangan rally melaju
@@ -710,6 +728,23 @@ class SimDunia {
          *  berikutnya. */
         const val TIK_LK_SIKLUS = 109_080L
         const val TIK_LK_JENDELA = 9_090L
+
+        /** EVENT PERDAMAIAN (v8.12, perintah
+         *  pengguna): masa damai ACAK selama
+         *  10 menit — seluruh kerajaan fokus
+         *  mengumpulkan sumber daya & pasukan,
+         *  tidak saling menyerang (kecuali
+         *  membela diri / menolong sekutu
+         *  yang diserang). Terjadi acak:
+         *  tiap menit permainan ada peluang
+         *  kecil event dimulai, sesudah jeda
+         *  minimal ±20 menit sejak event
+         *  terakhir — tidak bisa dipastikan
+         *  kapan (atau apakah) ia datang.
+         *  Angka2 pilihan asisten. */
+        const val TIK_DAMAI_LAMA = 18_180L
+        const val TIK_DAMAI_JEDA = 36_360L
+        const val PELUANG_DAMAI_PER_MENIT = 0.03f
 
         /** HP bangunan Holy. */
         const val HOLY_HP_MAKS = 1_000_000L
@@ -1934,6 +1969,7 @@ class SimDunia {
             rekrutmen()
             periksaEraKlan()
             periksaHoly()
+            periksaPerdamaian()
             periksaMisi()
         }
         keputusanAI()
@@ -2265,6 +2301,11 @@ class SimDunia {
         sb.append("KLANERA|")
             .append(if (eraKlanDimulai) 1 else 0)
             .append('\n')
+        sb.append("DAMAI|")
+            .append(tikPerdamaianSampai)
+            .append('|')
+            .append(tikPerdamaianTerakhir)
+            .append('\n')
         for ((idKlan, nama) in namaKlan) {
             sb.append("KLAN|").append(idKlan)
                 .append('|')
@@ -2455,6 +2496,8 @@ class SimDunia {
         // Kumpulkan dulu, terapkan belakangan (rujukan
         // pasukan & rally butuh dua tahap).
         var tikBaru = 0L
+        var damaiSampaiBaru = 0L
+        var damaiTerakhirBaru = -1_000_000L
         var perangBaru = false
         var eraKlanBaru = false
         val namaKlanBaru = mutableMapOf<Int, String>()
@@ -2476,6 +2519,14 @@ class SimDunia {
                 val f = b.split("|")
                 when (f[0]) {
                     "TIK" -> tikBaru = f[1].toLong()
+                    "DAMAI" -> {
+                        damaiSampaiBaru =
+                            f.getOrNull(1)?.toLong()
+                                ?: 0L
+                        damaiTerakhirBaru =
+                            f.getOrNull(2)?.toLong()
+                                ?: -1_000_000L
+                    }
                     "PERANG" -> perangBaru = f[1] == "1"
                     "KLANERA" -> eraKlanBaru = f[1] == "1"
                     "MISI" -> dataMisi.add(f)
@@ -2562,6 +2613,8 @@ class SimDunia {
             return false
         }
         tick = tikBaru
+        tikPerdamaianSampai = damaiSampaiBaru
+        tikPerdamaianTerakhir = damaiTerakhirBaru
         masaPerangBerbahaya = perangBaru
         peringatanPerang = perangBaru
         eraKlanDimulai = eraKlanBaru
@@ -3261,6 +3314,19 @@ class SimDunia {
     private var lkTerbukaSebelumnya: Boolean? = null
     private var lkPeringatanSiklus: Long = -1L
 
+    /** EVENT PERDAMAIAN (v8.12): tik
+     *  berakhirnya masa damai yang sedang
+     *  berjalan (0 = tidak ada event). */
+    var tikPerdamaianSampai: Long = 0L
+
+    /** Tik berakhirnya event perdamaian
+     *  terakhir (patokan jeda antar event). */
+    var tikPerdamaianTerakhir: Long = -1_000_000L
+
+    /** Penanda peringatan ±1 menit sebelum
+     *  damai berakhir (per event). */
+    private var peringatanDamaiUntuk: Long = -1L
+
     /** HP Holy saat ini (v7.0). */
     var holyHp: Long = HOLY_HP_MAKS
 
@@ -3669,6 +3735,73 @@ class SimDunia {
     /** Pembukaan HOLY (v7.0): peringatan ±100
      *  detik sebelum jam pertama berakhir, lalu
      *  pengumuman saat wilayah tengah terbuka. */
+    /** Masa perdamaian sedang berlaku? */
+    fun perdamaianAktif(): Boolean =
+        tick < tikPerdamaianSampai
+
+    /** Sisa masa damai dalam tik. */
+    fun tikSisaPerdamaian(): Long =
+        max(0L, tikPerdamaianSampai - tick)
+
+    /** Mulai event perdamaian sekarang juga
+     *  (dipakai pemicu acak; internal agar
+     *  bisa diuji). */
+    internal fun mulaiPerdamaian() {
+        tikPerdamaianSampai = tick + TIK_DAMAI_LAMA
+        catatPeristiwa(
+            "🕊️ EVENT PERDAMAIAN! Selama 10 " +
+                "menit seluruh kerajaan fokus " +
+                "mengumpulkan sumber daya & " +
+                "pasukan — tidak ada serangan " +
+                "baru. Manfaatkan untuk tumbuh!"
+        )
+    }
+
+    /** Pemicu & penjaga event perdamaian
+     *  (v8.12): peringatan ±1 menit sebelum
+     *  berakhir, kabar penutup saat
+     *  berakhir, dan lemparan acak per
+     *  menit permainan untuk memulai event
+     *  berikutnya sesudah jedanya lewat. */
+    private fun periksaPerdamaian() {
+        if (perdamaianAktif()) {
+            if (tikSisaPerdamaian() in 1L..1_818L &&
+                peringatanDamaiUntuk !=
+                tikPerdamaianSampai
+            ) {
+                peringatanDamaiUntuk =
+                    tikPerdamaianSampai
+                catatPeristiwa(
+                    "🕊️ Masa perdamaian berakhir " +
+                        "±1 menit lagi — " +
+                        "bersiaplah, perang " +
+                        "kembali sesudahnya."
+                )
+            }
+            return
+        }
+        if (tikPerdamaianSampai > 0L) {
+            // Event baru saja berakhir.
+            tikPerdamaianTerakhir =
+                tikPerdamaianSampai
+            tikPerdamaianSampai = 0L
+            catatPeristiwa(
+                "🕊️ Event perdamaian BERAKHIR " +
+                    "— perang kembali seperti " +
+                    "biasa."
+            )
+            return
+        }
+        if (tick % 1_818L == 0L &&
+            tick - tikPerdamaianTerakhir >
+            TIK_DAMAI_JEDA &&
+            Random.nextFloat() <
+            PELUANG_DAMAI_PER_MENIT
+        ) {
+            mulaiPerdamaian()
+        }
+    }
+
     private fun periksaHoly() {
         val terbuka = holyTerbuka()
         val siklusIni = tick / TIK_LK_SIKLUS
@@ -6542,7 +6675,8 @@ class SimDunia {
                     if (k.garnisun >= ambangKeluarEfektif &&
                         penyerangKerajaan.isEmpty() &&
                         !fasePembangunan &&
-                        !modeBerkembang(kubu)
+                        !modeBerkembang(kubu) &&
+                        !perdamaianAktif()
                     ) {
                         keluarKerajaan(kubu)
                     }
@@ -6566,7 +6700,8 @@ class SimDunia {
                 if (k.garnisunKuda >= ambangKudaEfektif &&
                     penyerangKerajaan.isEmpty() &&
                     !fasePembangunan &&
-                    !modeBerkembang(kubu)
+                    !modeBerkembang(kubu) &&
+                    !perdamaianAktif()
                 ) {
                     keluarKerajaanKuda(kubu)
                 }
@@ -6650,6 +6785,15 @@ class SimDunia {
             return
         }
         if (p.bertarung) return
+        // EVENT PERDAMAIAN (v8.12): perintah
+        // kepung / rebut takhta yang sedang
+        // berjalan pun DIBATALKAN begitu
+        // masa damai mulai — tak ada
+        // serangan baru selama event.
+        if (perdamaianAktif()) {
+            p.sasaranKerajaan = null
+            p.sasaranHoly = false
+        }
         // BACA SITUASI (v8.6): batalkan
         // kepungan yang sudah mustahil —
         // pertahanan target kini MELEBIHI
@@ -6760,6 +6904,30 @@ class SimDunia {
         // sudah lewat di atas. Perang hanya
         // bila sudah percaya diri.
         if (modeBerkembang(kubu)) {
+            p.sasaranPasukan = null
+            p.sasaranKerajaan = null
+            p.sasaranHoly = false
+            if (hypot(p.x - k.x, p.y - k.y) <
+                JARAK_MASUK
+            ) {
+                masukKerajaanPasukan(p)
+            } else {
+                p.targetX = k.x
+                p.targetY = k.y
+                p.punyaTarget = true
+            }
+            return
+        }
+        // EVENT PERDAMAIAN (v8.12): selama
+        // masa damai bot TIDAK memulai
+        // serangan apa pun — pasukannya
+        // PULANG, kerajaannya fokus
+        // menambang, melatih & menabung.
+        // Yang tetap berjalan (di atas):
+        // membela diri, menolong sekutu
+        // yang diserang, berburu barbar —
+        // yang mulai duluan tetap dilawan.
+        if (perdamaianAktif()) {
             p.sasaranPasukan = null
             p.sasaranKerajaan = null
             p.sasaranHoly = false
@@ -7087,6 +7255,7 @@ class SimDunia {
         if (rallySekutu != null &&
             rallyMelibatkan(kubu) == null &&
             !modeBerkembang(kubu) &&
+            !perdamaianAktif() &&
             k.garnisun >= 45_000L &&
             Random.nextFloat() < 0.5f
         ) {
@@ -7096,6 +7265,7 @@ class SimDunia {
             )
         } else if (rallyMelibatkan(kubu) == null &&
             !modeBerkembang(kubu) &&
+            !perdamaianAktif() &&
             daftarSekutu(kubu).isNotEmpty() &&
             k.garnisun >= 70_000L &&
             tick - kubu.tikRallyTerakhir >

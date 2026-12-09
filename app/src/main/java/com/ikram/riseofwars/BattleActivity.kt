@@ -1313,6 +1313,14 @@ class BattleActivity : AndroidApplication() {
                 " • 🪙 ${MesinPerang.formatAngka(sim.emasPemain())}" +
                 " • ⚡ ${MesinPerang.formatAngka(sim.powerKubu(sim.pemainKubu()))}"
         tvSisa.text = "🏰 ${sim.kerajaanHidup()} kerajaan" +
+            // (v8.12) Hitung mundur event
+            // perdamaian di HUD selama berlaku.
+            (if (sim.perdamaianAktif()) {
+                " • 🕊️ Damai " +
+                    fmtTik(sim.tikSisaPerdamaian())
+            } else {
+                ""
+            }) +
             run {
                 val pemilikH = sim.holyPemilik()
                 when {
