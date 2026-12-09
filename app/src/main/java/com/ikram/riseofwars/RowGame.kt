@@ -767,7 +767,7 @@ class RowGame : ApplicationAdapter() {
         )
         // Bilah HP bangunan.
         val fraksi = k.hp.toFloat() /
-            SimDunia.HP_KERAJAAN.toFloat()
+            sim.hpMaksKerajaan(k.kubu).toFloat()
         renderer.color = Color(0f, 0f, 0f, 0.55f)
         renderer.rect(x - 65f, y - 128f, 130f, 11f)
         renderer.color = if (fraksi > 0.35f) {

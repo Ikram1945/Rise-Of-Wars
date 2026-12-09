@@ -47,6 +47,11 @@ class BattleActivity : AndroidApplication() {
     private lateinit var btnLatihDiMenu: Button
     private lateinit var btnHospitalDiMenu: Button
     private lateinit var panelRumahSakit: View
+    private lateinit var panelUpgradeKerajaan: View
+    private lateinit var btnUpgradeKerajaanDiMenu: Button
+    private lateinit var btnUpgradeTutup: Button
+    private lateinit var btnUpgradeTingkatkan: Button
+    private lateinit var tvUpgradeInfo: TextView
     private lateinit var tvRsInfo: TextView
     private lateinit var sbRsJumlah: SeekBar
     private lateinit var tvRsJumlah: TextView
@@ -227,6 +232,36 @@ class BattleActivity : AndroidApplication() {
             bukaPanelRs()
         }
         panelRumahSakit = findViewById(R.id.panelRumahSakit)
+        panelUpgradeKerajaan =
+            findViewById(R.id.panelUpgradeKerajaan)
+        tvUpgradeInfo = findViewById(R.id.tvUpgradeInfo)
+        btnUpgradeTutup =
+            findViewById(R.id.btnUpgradeTutup)
+        btnUpgradeTutup.setOnClickListener {
+            panelUpgradeKerajaan.visibility = View.GONE
+        }
+        btnUpgradeTingkatkan =
+            findViewById(R.id.btnUpgradeTingkatkan)
+        btnUpgradeTingkatkan.setOnClickListener {
+            val gagal =
+                game.sim.pemainUpgradeKerajaan()
+            if (gagal != null) {
+                kabarToast(gagal)
+            } else {
+                kabarToast(
+                    "⬆️ Kerajaan naik ke Lv " +
+                        "${game.sim.pemainKubu().kerajaan.levelKerajaan}!"
+                )
+            }
+            segarkanPanelUpgradeKerajaan()
+            segarkanMenuKerajaan()
+        }
+        btnUpgradeKerajaanDiMenu =
+            findViewById(R.id.btnUpgradeKerajaanDiMenu)
+        btnUpgradeKerajaanDiMenu.setOnClickListener {
+            panelMenuKerajaan.visibility = View.GONE
+            bukaPanelUpgradeKerajaan()
+        }
         tvRsInfo = findViewById(R.id.tvRsInfo)
         sbRsJumlah = findViewById(R.id.sbRsJumlah)
         sbRsJumlahKuda = findViewById(R.id.sbRsJumlahKuda)
@@ -258,6 +293,7 @@ class BattleActivity : AndroidApplication() {
         findViewById<Button>(R.id.btnRsTutup)
             .setOnClickListener {
                 panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
             }
         sbRsJumlah.setOnSeekBarChangeListener(
@@ -767,6 +803,7 @@ class BattleActivity : AndroidApplication() {
         tutupPanel()
         panelLatih.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         menuTambangIndeks = -1
@@ -785,6 +822,9 @@ class BattleActivity : AndroidApplication() {
         } else {
             "🎖️ Latih Pasukan"
         }
+        btnUpgradeKerajaanDiMenu.text =
+            "⬆️ Upgrade Kerajaan (Lv " +
+                pemainK.kerajaan.levelKerajaan + ")"
         val sakitM = sim.totalPasien(pemainK)
         btnHospitalDiMenu.text = if (sakitM > 0L) {
             "🏥 Rumah Sakit • 🩹 " +
@@ -820,6 +860,105 @@ class BattleActivity : AndroidApplication() {
         }
     }
 
+    /** Panel UPGRADE KERAJAAN (v8.17):
+     *  dibuka dari tombol ⬆️ Upgrade
+     *  Kerajaan di Menu Kerajaan; berisi
+     *  rincian peningkatan & tombol
+     *  Tingkatkan. */
+    private fun bukaPanelUpgradeKerajaan() {
+        if (sudahSelesai) return
+        val sim = game.sim
+        if (sim.pemainKubu().kerajaan.hancur) {
+            kabarToast("Kerajaanmu sudah hancur")
+            return
+        }
+        tutupPanel()
+        panelLatih.visibility = View.GONE
+        panelPilihLatih.visibility = View.GONE
+        panelTambang.visibility = View.GONE
+        panelRumahSakit.visibility = View.GONE
+        menuTambangIndeks = -1
+        panelUpgradeKerajaan.visibility =
+            View.VISIBLE
+        segarkanPanelUpgradeKerajaan()
+    }
+
+    private fun segarkanPanelUpgradeKerajaan() {
+        val sim = game.sim
+        val pemainK = sim.pemainKubu()
+        if (pemainK.kerajaan.hancur) {
+            panelUpgradeKerajaan.visibility =
+                View.GONE
+            return
+        }
+        val lv = pemainK.kerajaan.levelKerajaan
+        val hpKini = pemainK.kerajaan.hp
+        val hpMaks = sim.hpMaksKerajaan(pemainK)
+        val senjata = sim.senjataKerajaan(pemainK)
+        val biaya = sim.biayaUpgradeKerajaan(pemainK)
+        val sb = StringBuilder()
+        sb.append("🏰 Kerajaan LEVEL $lv")
+        if (biaya == null) {
+            sb.append(" (MAKSIMUM)")
+        }
+        sb.append("\n❤️ HP benteng: ")
+        sb.append(MesinPerang.formatAngka(hpKini))
+        sb.append(" / ")
+        sb.append(MesinPerang.formatAngka(hpMaks))
+        sb.append("\n⚔️ Senjata benteng: ")
+        sb.append(MesinPerang.formatAngka(senjata))
+        sb.append(" prajurit setara")
+        sb.append("\n🪙 Emasmu: ")
+        sb.append(
+            MesinPerang.formatAngka(pemainK.emas)
+        )
+        if (biaya != null) {
+            val lvN = lv + 1
+            // Pratinjau level berikut dari
+            // konstanta dasar (rumus yang
+            // sama dengan di SimDunia).
+            val faktorN = 100L + 25L * (lvN - 1)
+            val hpN = SimDunia.HP_KERAJAAN *
+                faktorN / 100L
+            val sN =
+                MesinPerang.SENJATA_KERAJAAN_SETARA *
+                    faktorN / 100L
+            sb.append("\n\n⬆️ Ke LEVEL $lvN:")
+            sb.append("\n❤️ HP maks: ")
+            sb.append(MesinPerang.formatAngka(hpMaks))
+            sb.append(" → ")
+            sb.append(MesinPerang.formatAngka(hpN))
+            sb.append(" (+25%)")
+            sb.append("\n⚔️ Senjata benteng: ")
+            sb.append(MesinPerang.formatAngka(senjata))
+            sb.append(" → ")
+            sb.append(MesinPerang.formatAngka(sN))
+            sb.append(" (+25%)")
+            sb.append("\n💰 Biaya: 🪙 ")
+            sb.append(MesinPerang.formatAngka(biaya))
+            sb.append(
+                "\n(HP baru tiba terisi penuh " +
+                    "sebesar kenaikannya)"
+            )
+            btnUpgradeTingkatkan.text =
+                "⬆️ Tingkatkan ke Lv $lvN (🪙 " +
+                    MesinPerang.formatAngka(biaya) +
+                    ")"
+            btnUpgradeTingkatkan.isEnabled =
+                pemainK.emas >= biaya
+        } else {
+            sb.append(
+                "\n\nKerajaanmu sudah di level " +
+                    "tertinggi. Benteng terkuat " +
+                    "di KD ini!"
+            )
+            btnUpgradeTingkatkan.text =
+                "🏰 LEVEL MAKSIMUM"
+            btnUpgradeTingkatkan.isEnabled = false
+        }
+        tvUpgradeInfo.text = sb.toString()
+    }
+
     /** Menu RUMAH SAKIT (v5.4): panel terpisah dari
      *  tombol 🏥 di dalam Menu Kerajaan. */
     private fun bukaPanelRs() {
@@ -842,6 +981,7 @@ class BattleActivity : AndroidApplication() {
         val pemainK = sim.pemainKubu()
         if (pemainK.kerajaan.hancur) {
             panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
             return
         }
@@ -940,6 +1080,7 @@ class BattleActivity : AndroidApplication() {
         panelTambang.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         menuTambangIndeks = -1
         panelPilihLatih.visibility = View.VISIBLE
     }
@@ -960,6 +1101,7 @@ class BattleActivity : AndroidApplication() {
         panelTambang.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         menuTambangIndeks = -1
         panelLatih.visibility = View.VISIBLE
@@ -1073,6 +1215,7 @@ class BattleActivity : AndroidApplication() {
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         panelPeringkat.visibility = View.GONE
         panelKlan.visibility = View.GONE
@@ -1449,6 +1592,11 @@ class BattleActivity : AndroidApplication() {
         }
         if (panelKlan.visibility == View.VISIBLE) {
             segarkanPanelKlan()
+        }
+        if (panelUpgradeKerajaan.visibility ==
+            View.VISIBLE
+        ) {
+            segarkanPanelUpgradeKerajaan()
         }
         if (panelHoly.visibility == View.VISIBLE) {
             segarkanPanelHoly()
@@ -1835,6 +1983,7 @@ class BattleActivity : AndroidApplication() {
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         panelPeringkat.visibility = View.GONE
@@ -1867,6 +2016,7 @@ class BattleActivity : AndroidApplication() {
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         panelPeringkat.visibility = View.GONE
@@ -2444,6 +2594,7 @@ class BattleActivity : AndroidApplication() {
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         panelPeringkat.visibility = View.GONE
@@ -2566,6 +2717,7 @@ class BattleActivity : AndroidApplication() {
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         panelKlan.visibility = View.GONE
@@ -2617,6 +2769,7 @@ class BattleActivity : AndroidApplication() {
         panelLatih.visibility = View.GONE
         panelMenuKerajaan.visibility = View.GONE
         panelRumahSakit.visibility = View.GONE
+        panelUpgradeKerajaan.visibility = View.GONE
         panelPilihLatih.visibility = View.GONE
         panelTambang.visibility = View.GONE
         panelPeringkat.visibility = View.GONE

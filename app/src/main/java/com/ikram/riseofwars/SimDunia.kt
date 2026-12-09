@@ -151,6 +151,22 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.17 (RISE-WARS-V8.17, perintah
+ * pengguna): LEVEL KERAJAAN 1-10
+ * untuk SEMUA kerajaan (bot &
+ * pemain): tiap level +25% HP maks
+ * (500 rb -> 1.625 jt di Lv 10) &
+ * +25% senjata benteng (15 rb ->
+ * 48.750). Biaya 40 rb x level saat
+ * ini; HP baru tiba terisi. Bot
+ * menaikkan levelnya sendiri
+ * (prioritas: dicek sebelum belanja
+ * surplus, kas >= biaya + 30 rb).
+ * Pemain: Menu Kerajaan -> tombol
+ * Upgrade Kerajaan -> panel baru
+ * berisi rincian & tombol
+ * Tingkatkan. Level tersimpan di
+ * KERAJAAN f15.
  * v8.16 (RISE-WARS-V8.16, perbaikan
  * laporan pengguna): PANEL KLAN —
  * tombolnya dulu dibangun ulang tiap
@@ -773,6 +789,9 @@ class SimDunia {
         const val JANGKAUAN_KERAJAAN = 300f
         const val JARAK_MASUK = 260f
         const val HP_KERAJAAN = 500_000L
+
+        /** Level kerajaan maksimum (v8.17). */
+        const val LEVEL_KERAJAAN_MAKS = 10
         // Rekrutmen bebas diperlambat di v3: jalur utama
         // pertumbuhan pasukan sekarang LATIHAN beremas.
         const val REKRUT_PER_TICK = 3L
@@ -1040,6 +1059,11 @@ class SimDunia {
 
         /** Level rumah sakit kerajaan ini (v5.4). */
         var levelRumahSakit: Int = 1
+
+        /** Level KERAJAAN (v8.17): tiap
+         *  level di atas 1 memberi +25% HP
+         *  maks & +25% senjata benteng. */
+        var levelKerajaan: Int = 1
         var hancur: Boolean = false
         var diserang: Boolean = false
 
@@ -2177,6 +2201,89 @@ class SimDunia {
     ): Boolean =
         latihInstan(pemainKubu(), jumlah, berkuda)
 
+    // ===== Level Kerajaan (v8.17) =====
+
+    /** HP maksimum benteng [kubu] menurut
+     *  level kerajaannya: dasar 500 rb,
+     *  +25% per level di atas 1 (Lv 10 =
+     *  1.625.000). */
+    fun hpMaksKerajaan(kubu: Kubu): Long =
+        HP_KERAJAAN *
+            (100L + 25L *
+                (kubu.kerajaan.levelKerajaan - 1)) /
+            100L
+
+    /** Kekuatan senjata benteng [kubu]
+     *  (bagian tetap kolam pertahanan):
+     *  dasar 15 rb setara prajurit, +25%
+     *  per level di atas 1. Inilah attack
+     *  kerajaan yang naik bersama level. */
+    fun senjataKerajaan(kubu: Kubu): Long =
+        MesinPerang.SENJATA_KERAJAAN_SETARA *
+            (100L + 25L *
+                (kubu.kerajaan.levelKerajaan - 1)) /
+            100L
+
+    /** Biaya naik SATU level kerajaan
+     *  dari level saat ini: 40 rb x level
+     *  (Lv 1->2 = 40 rb, Lv 9->10 =
+     *  360 rb). Null = sudah maksimum. */
+    fun biayaUpgradeKerajaan(kubu: Kubu): Long? {
+        val lv = kubu.kerajaan.levelKerajaan
+        if (lv >= LEVEL_KERAJAAN_MAKS) return null
+        return 40_000L * lv
+    }
+
+    /** Naikkan level kerajaan [kubu]
+     *  satu tingkat; kapasitas HP baru
+     *  tiba TERISI (HP ikut naik sebesar
+     *  selisih maks). False bila maks
+     *  atau emas kurang. */
+    fun upgradeKerajaan(kubu: Kubu): Boolean {
+        val biaya = biayaUpgradeKerajaan(kubu)
+            ?: return false
+        if (kubu.kerajaan.hancur ||
+            kubu.emas < biaya
+        ) {
+            return false
+        }
+        val maksLama = hpMaksKerajaan(kubu)
+        kubu.emas -= biaya
+        kubu.kerajaan.levelKerajaan++
+        val maksBaru = hpMaksKerajaan(kubu)
+        kubu.kerajaan.hp += maksBaru - maksLama
+        if (kubu.pemain) {
+            catatPeristiwa(
+                "UPGRADE: Kerajaanmu naik ke " +
+                    "LEVEL " +
+                    "${kubu.kerajaan.levelKerajaan}! " +
+                    "HP maks " +
+                    MesinPerang.formatAngka(maksBaru) +
+                    ", senjata benteng " +
+                    MesinPerang.formatAngka(
+                        senjataKerajaan(kubu)
+                    )
+            )
+        }
+        return true
+    }
+
+    /** Upgrade kerajaan pemain; teks
+     *  gagal atau null. */
+    fun pemainUpgradeKerajaan(): String? {
+        val pemain = pemainKubu()
+        val biaya = biayaUpgradeKerajaan(pemain)
+            ?: return "Kerajaanmu sudah level " +
+                "maksimum (" +
+                LEVEL_KERAJAAN_MAKS + ")"
+        if (pemain.emas < biaya) {
+            return "Emasmu kurang (butuh " +
+                MesinPerang.formatAngka(biaya) + ")"
+        }
+        upgradeKerajaan(pemain)
+        return null
+    }
+
     // ===== Brankas (v5) =====
 
     /** Emas yang dilindungi brankas [kubu]: jarahan
@@ -2517,6 +2624,7 @@ class SimDunia {
                 .append('|').append(k.x)
                 .append('|').append(k.y)
                 .append('|').append(k.perisaiSampai)
+                .append('|').append(k.levelKerajaan)
                 .append('\n')
             for (g in k.tamu) {
                 sb.append("TAMU|").append(kubu.indeks)
@@ -2756,6 +2864,8 @@ class SimDunia {
                         k.y = f.getOrNull(13)?.toFloat() ?: k.y
                         k.perisaiSampai =
                             f.getOrNull(14)?.toLong() ?: 0L
+                        k.levelKerajaan =
+                            f.getOrNull(15)?.toInt() ?: 1
                         k.tamu.clear()
                     }
                     "TAMU" -> dataTamu.add(f)
@@ -5420,9 +5530,8 @@ class SimDunia {
     /** Kekuatan pertahanan total sebuah kerajaan:
      *  garnisun + semua kontingen tamu + senjata bawaan. */
     fun poolPertahananTotal(k: Kerajaan): Long =
-        MesinPerang.poolPertahanan(
-            k.garnisun + k.garnisunKuda + k.tamuTotal()
-        )
+        k.garnisun + k.garnisunKuda +
+            k.tamuTotal() + senjataKerajaan(k.kubu)
 
     /** Sekutu terdekat yang kerajaannya dalam jangkauan
      *  masuk pasukan pemain, bila ada. */
@@ -6792,8 +6901,9 @@ class SimDunia {
             // tidak diserang memperbaiki bangunannya
             // perlahan — pengepungan harus ditekan terus,
             // tidak bisa dicicil lalu ditinggal lama.
-            if (!k.diserang && k.hp in 1L until HP_KERAJAAN) {
-                k.hp = min(HP_KERAJAAN, k.hp + REGEN_HP_TICK)
+            val hpMaksK = hpMaksKerajaan(kubu)
+            if (!k.diserang && k.hp in 1L until hpMaksK) {
+                k.hp = min(hpMaksK, k.hp + REGEN_HP_TICK)
             }
             if (k.garnisun < GARNISUN_MAKS_REKRUT) {
                 k.garnisun = min(
@@ -6915,7 +7025,7 @@ class SimDunia {
         }
         k.x = terbaikX
         k.y = terbaikY
-        k.hp = HP_KERAJAAN
+        k.hp = hpMaksKerajaan(k.kubu)
         k.diserang = false
         k.perisaiSampai = tick + TIK_PERISAI
         // Pasukan pengepung kehilangan sasarannya.
@@ -7025,12 +7135,14 @@ class SimDunia {
                         it.sasaranKerajaan != null
                     }
                 if ((dibidikRally ||
-                        k.hp < HP_KERAJAAN * 70L / 100L) &&
+                        k.hp < hpMaksKerajaan(kubu) *
+                        70L / 100L) &&
                     !sedangMengepung
                 ) {
                     aktifkanPerisaiSkill(kubu)
                 }
-                if (k.hp < HP_KERAJAAN * 30L / 100L &&
+                if (k.hp < hpMaksKerajaan(kubu) *
+                    30L / 100L &&
                     !perisaiAktif(kubu) &&
                     tick >= kubu.tikTeleportSiap
                 ) {
@@ -7050,6 +7162,19 @@ class SimDunia {
                 latihInstan(kubu, 10_000L)
             ) {
                 kubu.tikLatihInstanTerakhir = tick
+            }
+            // Upgrade LEVEL KERAJAAN bot
+            // (v8.17, PRIORITAS perintah
+            // pengguna): sebelum belanja
+            // surplus — bila kas menutupi
+            // biaya + 30 rb cadangan, naik
+            // satu level. Benteng bot ikut
+            // mengeras seiring permainan.
+            val biayaLvK = biayaUpgradeKerajaan(kubu)
+            if (biayaLvK != null &&
+                kubu.emas >= biayaLvK + 30_000L
+            ) {
+                upgradeKerajaan(kubu)
             }
             // Belanja SURPLUS instan (v8.6,
             // perintah pengguna: "uang mereka
