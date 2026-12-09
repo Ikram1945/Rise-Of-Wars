@@ -151,6 +151,21 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.16 (RISE-WARS-V8.16, perbaikan
+ * laporan pengguna): PANEL KLAN —
+ * tombolnya dulu dibangun ulang tiap
+ * penyegaran UI (50 ms) sehingga
+ * ketukan tak pernah terdaftar
+ * (daftar kick dipencet diam saja) &
+ * teks info cabang berklan hilang
+ * untuk non-pemimpin. Kini tombol
+ * dibangun ulang hanya saat isi
+ * struktural berubah (tanda tangan),
+ * teks selalu terpasang, dan menu
+ * pemimpin berbentuk dua pintu:
+ * ✉️ Surat (permintaan gabung) &
+ * 👢 Keluarkan Anggota (daftar kick)
+ * + ⬅️ Kembali.
  * v8.15 (RISE-WARS-V8.15, perintah
  * pengguna): (1) PERISAI membubarkan
  * pengepung seketika — rally pembidik
