@@ -151,6 +151,28 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.11 (RISE-WARS-V8.11, perintah
+ * pengguna): KONVOI RALLY MENGEJAR —
+ * (1) rombongan sumbangan rally melaju
+ * menurut jarak: pengali kecepatan
+ * 1x..6x dari KECEPATAN_KONVOI (makin
+ * jauh makin cepat; konvoi bantuan/emas
+ * biasa tetap 2,2/tik) supaya tidak
+ * selalu terlambat di peta besar.
+ * (2) Rally sudah berangkat pun
+ * rombongan yang belum tiba MENGEJAR
+ * posisi rally yang sedang jalan &
+ * melebur masuk begitu menyusul
+ * (JARAK_GABUNG_RALLY), terus sampai
+ * rally bubar; gabungRally kini menerima
+ * gabungan susulan & bot boleh
+ * menyumbang ke rally berjalan.
+ * (3) bubarRally mencabut catatan
+ * sumbangan yang masih di jalan sebelum
+ * membagi sisa kolam (anti bagian
+ * ganda, prinsip v8.5). Pengali 6x,
+ * skala /1800 & lantai kejar 1,8x
+ * kecepatan rally pilihan asisten.
  * v8.10 (RISE-WARS-V8.10, perintah
  * pengguna): BOT FOKUS POWER & RALLY —
  * (1) belanja prajurit instan diperbesar
@@ -4202,7 +4224,12 @@ class SimDunia {
     internal fun gabungRally(
         kubu: Kubu, r: Rally, jumlah: Long
     ): Boolean {
-        if (r.meluncur || !rallies.contains(r)) return false
+        // (v8.11) Gabung DIPERBOLEHKAN walau
+        // rally sudah berangkat: rombongan
+        // sumbangannya akan MENGEJAR rally
+        // itu & melebur di jalan (lihat
+        // gerakkanKonvoi). Dulu ditolak.
+        if (!rallies.contains(r)) return false
         if (kubu === r.pembentuk) return false
         if (!beraliansi(kubu, r.pembentuk)) return false
         if (rallyMelibatkan(kubu) != null) return false
@@ -4237,6 +4264,14 @@ class SimDunia {
             if (kv.untukRally === r) {
                 kv.untukRally = null
                 kv.tujuan = kv.dari.kerajaan
+                // (v8.11) Sumbangan ini tak
+                // pernah masuk kolam (masih di
+                // jalan & kini pulang utuh) —
+                // cabut catatannya SEBELUM sisa
+                // kolam dibagi, supaya ia tak
+                // menerima bagian ganda
+                // (prinsip fix v8.5).
+                r.kontribusi.remove(kv.dari)
             }
         }
         if (r.kolam > 0L && r.kontribusi.isNotEmpty()) {
@@ -4763,6 +4798,74 @@ class SimDunia {
                 konvois.remove(kv)
                 continue
             }
+            // KONVOI RALLY (v8.11, perintah
+            // pengguna): rombongan sumbangan
+            // rally tidak lagi pasrah terlambat.
+            // (a) Rally-nya SUDAH BERANGKAT ->
+            // rombongan MENGEJAR posisi rally
+            // yang sedang jalan & melebur
+            // masuk begitu menyusul, sampai
+            // rally itu bubar. (b) Rally-nya
+            // sudah bubar -> rombongan pulang
+            // (semantik v8.5, kini langsung).
+            val rKejar = kv.untukRally
+            if (rKejar != null) {
+                if (!rallies.contains(rKejar)) {
+                    rKejar.kontribusi.remove(kv.dari)
+                    kv.untukRally = null
+                    kv.tujuan = kv.dari.kerajaan
+                    if (kv.dari.pemain) {
+                        catatPeristiwa(
+                            "🚩 Rombonganmu terlambat " +
+                                "— rally sudah bubar; " +
+                                "pasukannya pulang"
+                        )
+                    }
+                } else if (rKejar.meluncur) {
+                    val dxR = rKejar.x - kv.x
+                    val dyR = rKejar.y - kv.y
+                    val jarakR = hypot(dxR, dyR)
+                    if (jarakR < JARAK_GABUNG_RALLY) {
+                        rKejar.kolam += kv.kolam
+                        if (kv.dari.pemain ||
+                            rKejar.pembentuk.pemain
+                        ) {
+                            catatPeristiwa(
+                                "🚩 Pasukan " +
+                                    kv.dari.nama +
+                                    " menyusul & " +
+                                    "melebur ke rally " +
+                                    "yang sedang jalan " +
+                                    "(kolam " +
+                                    MesinPerang
+                                        .formatAngka(
+                                            rKejar.kolam
+                                        ) + ")"
+                            )
+                        }
+                        konvois.remove(kv)
+                    } else if (jarakR > 0.01f) {
+                        // Lantai kecepatan kejar
+                        // (v8.11): pengali jarak
+                        // saja menyisakan selisih
+                        // tipis saat sudah dekat
+                        // (2,8 vs rally 2,6) —
+                        // susulan bisa ribuan tik.
+                        // Pengejar selalu minimal
+                        // 1,8x kecepatan rally,
+                        // jadi ia PASTI menyusul.
+                        val cepatR = max(
+                            KECEPATAN_KONVOI *
+                                (1f + jarakR / 1800f)
+                                    .coerceAtMost(6f),
+                            KECEPATAN_RALLY * 1.8f
+                        )
+                        kv.x += dxR / jarakR * cepatR
+                        kv.y += dyR / jarakR * cepatR
+                    }
+                    continue
+                }
+            }
             val tujuan = kv.tujuan
             val dx = tujuan.x - kv.x
             val dy = tujuan.y - kv.y
@@ -4836,8 +4939,23 @@ class SimDunia {
                 konvois.remove(kv)
                 continue
             }
-            kv.x += dx / jarak * KECEPATAN_KONVOI
-            kv.y += dy / jarak * KECEPATAN_KONVOI
+            // Kecepatan (v8.11): rombongan
+            // sumbangan RALLY melaju menurut
+            // jarak — makin jauh makin cepat
+            // (pengali 1x dekat..6x jauh,
+            // pilihan asisten) supaya sampai
+            // sebelum/selama rally berjalan;
+            // konvoi bantuan & emas biasa
+            // tetap 2,2/tik.
+            val cepat = if (kv.untukRally != null) {
+                KECEPATAN_KONVOI *
+                    (1f + jarak / 1800f)
+                        .coerceAtMost(6f)
+            } else {
+                KECEPATAN_KONVOI
+            }
+            kv.x += dx / jarak * cepat
+            kv.y += dy / jarak * cepat
         }
     }
 
@@ -6959,8 +7077,11 @@ class SimDunia {
         // dibentuk bila garnisun cukup (pilihan AI sendiri,
         // 40% garnisunnya); sesekali bentuk rally sendiri
         // ke kastil musuh dengan pertahanan terlemah.
+        // (v8.11) Termasuk rally yang SUDAH
+        // berangkat: sumbangan bot akan
+        // mengejar & melebur di jalan.
         val rallySekutu = rallies.firstOrNull {
-            !it.meluncur && it.pembentuk !== kubu &&
+            it.pembentuk !== kubu &&
                 beraliansi(kubu, it.pembentuk)
         }
         if (rallySekutu != null &&
