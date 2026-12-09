@@ -151,6 +151,27 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.13 (RISE-WARS-V8.13, perintah
+ * pengguna): POSTUR STRATEGI BOT —
+ * diagnosis terukur lebih dulu: tanpa
+ * strategi, bot reaktif asal perang
+ * sampai powernya mentok lalu turun
+ * (pengukuran rig menyertai versi ini).
+ * Kini tiap bot MEMEGANG postur ±4–6
+ * menit: EKONOMI (kas < 40 rb: 3
+ * rombongan tambang, menabung), TUMBUH
+ * (di bawah rata-rata / mode
+ * berkembang: latih, beli, sembuh di
+ * rumah), PERANG (kuat >= rata-rata &
+ * kas >= 80 rb: deploy, buru, rally,
+ * kepung — berpikir dua kali tetap).
+ * Postur non-PERANG: tak ada deploy,
+ * pasukan lapangan dipulangkan,
+ * rally & hadiah emas ditahan.
+ * Ambang mundur pasukan 25% -> 40%
+ * (selamatkan pasukan seperti pemain).
+ * Postur tak disimpan di save (dinilai
+ * ulang). Angka2 pilihan asisten.
  * v8.12 (RISE-WARS-V8.12, perintah
  * pengguna): EVENT PERDAMAIAN ACAK —
  * sesekali (peluang 3%/menit sesudah
@@ -677,6 +698,14 @@ class SimDunia {
         const val NOMOR_KD = 1945
 
         /** Gaya main bot (v5): kepribadian strategi. */
+        /** Postur strategi bot (v8.13):
+         *  EKONOMI = kumpulkan sumber daya,
+         *  TUMBUH = bangun kekuatan di
+         *  rumah, PERANG = serang. */
+        const val POSTUR_EKONOMI = 1
+        const val POSTUR_TUMBUH = 2
+        const val POSTUR_PERANG = 3
+
         const val GAYA_SEIMBANG = 0
         const val GAYA_BARBAR = 1
         const val GAYA_BERTAHAN = 2
@@ -1239,6 +1268,15 @@ class SimDunia {
 
         /** Tik terakhir kubu ini membentuk rally. */
         var tikRallyTerakhir: Long = -100_000L
+
+        /** Postur strategi saat ini (v8.13;
+         *  0 = belum dinilai) & tik penilaian
+         *  ulangnya. Sengaja TIDAK disimpan
+         *  di save: postur adalah penilaian
+         *  situasi, dinilai ulang tak lama
+         *  sesudah permainan dimuat. */
+        var postur: Int = 0
+        var tikPosturSampai: Long = 0L
 
         /** Penghitung seumur pertempuran untuk
          *  MISI (v7.2): damage HP kerajaan musuh,
@@ -3489,6 +3527,42 @@ class SimDunia {
         if (rata <= 0L) return false
         return totalKekuatan(kubu) <
             rata * 55L / 100L
+    }
+
+    /** POSTUR STRATEGI (v8.13, perintah
+     *  pengguna: bot bermain seperti
+     *  manusia berstrategi — bukan reaktif
+     *  asal perang sampai miskin & lemah):
+     *  tiap bot MEMEGANG satu postur
+     *  selama ±4–6 menit sebelum menilai
+     *  ulang, seperti pemain yang
+     *  berkomitmen pada satu rencana:
+     *  kas tipis -> EKONOMI (menambang &
+     *  menabung); pasukan di bawah
+     *  rata-rata -> TUMBUH (melatih,
+     *  membeli, menyembuhkan di rumah);
+     *  kuat DAN kaya -> PERANG (barulah
+     *  deploy, berburu, rally, kepung —
+     *  aturan berpikir dua kali v8.10
+     *  tetap berlaku). Mode berkembang
+     *  selalu memaksa TUMBUH. Siklusnya
+     *  meniru pemain: isi kas -> perang
+     *  -> terpukul -> bangun lagi.
+     *  Angka2 pilihan asisten. */
+    private fun nilaiPostur(kubu: Kubu) {
+        val kekuatan = totalKekuatan(kubu)
+        val rata = rataRataKekuatan()
+        kubu.postur = when {
+            modeBerkembang(kubu) -> POSTUR_TUMBUH
+            kubu.emas < 40_000L -> POSTUR_EKONOMI
+            kekuatan >= rata &&
+                kubu.emas >= 80_000L ->
+                POSTUR_PERANG
+            kekuatan < rata -> POSTUR_TUMBUH
+            else -> POSTUR_EKONOMI
+        }
+        kubu.tikPosturSampai = tick + 7_272L +
+            Random.nextLong(0L, 3_636L)
     }
 
     /** Anggota klan yang masih berdiri. */
@@ -6371,6 +6445,14 @@ class SimDunia {
                 for (p in kubu.semuaPasukan()) aiLiar(p)
                 continue
             }
+            // POSTUR STRATEGI (v8.13): nilai
+            // atau perbarui postur bot ini
+            // bila masa komitmennya habis.
+            if (kubu.postur == 0 ||
+                tick >= kubu.tikPosturSampai
+            ) {
+                nilaiPostur(kubu)
+            }
             // Latih INSTAN darurat bot (v4.6): kerajaan
             // diserang dan emas cukup → beli 10 rb
             // prajurit jadi seketika untuk bertahan
@@ -6557,7 +6639,12 @@ class SimDunia {
                     panggilPulangTambang(rt)
                 }
             } else if (k.garnisun >= ambangTambang &&
-                rombonganTambangSemua(kubu).size < 2 &&
+                rombonganTambangSemua(kubu).size <
+                if (kubu.postur == POSTUR_EKONOMI) {
+                    3
+                } else {
+                    2
+                } &&
                 tick - kubu.tikTambangTerakhir >
                 jedaTambang
             ) {
@@ -6676,7 +6763,8 @@ class SimDunia {
                         penyerangKerajaan.isEmpty() &&
                         !fasePembangunan &&
                         !modeBerkembang(kubu) &&
-                        !perdamaianAktif()
+                        !perdamaianAktif() &&
+                        kubu.postur == POSTUR_PERANG
                     ) {
                         keluarKerajaan(kubu)
                     }
@@ -6701,7 +6789,8 @@ class SimDunia {
                     penyerangKerajaan.isEmpty() &&
                     !fasePembangunan &&
                     !modeBerkembang(kubu) &&
-                    !perdamaianAktif()
+                    !perdamaianAktif() &&
+                    kubu.postur == POSTUR_PERANG
                 ) {
                     keluarKerajaanKuda(kubu)
                 }
@@ -6785,12 +6874,17 @@ class SimDunia {
             return
         }
         if (p.bertarung) return
-        // EVENT PERDAMAIAN (v8.12): perintah
+        // EVENT PERDAMAIAN (v8.12) & POSTUR
+        // NON-PERANG (v8.13): perintah
         // kepung / rebut takhta yang sedang
-        // berjalan pun DIBATALKAN begitu
-        // masa damai mulai — tak ada
-        // serangan baru selama event.
-        if (perdamaianAktif()) {
+        // berjalan pun DIBATALKAN — tak ada
+        // serangan baru selama masa damai
+        // atau selama postur bot ini bukan
+        // PERANG.
+        if (perdamaianAktif() ||
+            kubu.postur == POSTUR_EKONOMI ||
+            kubu.postur == POSTUR_TUMBUH
+        ) {
             p.sasaranKerajaan = null
             p.sasaranHoly = false
         }
@@ -6847,8 +6941,14 @@ class SimDunia {
             return
         }
         // Lemah tanpa bertarung: pulang mengisi
-        // garnisun (ambang mundur tetap 25%).
-        val batasMundur = 0.25
+        // garnisun. (v8.13: ambang mundur
+        // dinaikkan 25% -> 40% — pemain
+        // manusia menarik pasukannya SEBELUM
+        // hancur lebur; sisa pasukan yang
+        // pulang bisa disembuhkan & dipakai
+        // lagi, yang memaksa sampai 25%
+        // biasanya pulang tinggal nama.)
+        val batasMundur = 0.40
         if (p.kolam < p.kolamDeploy * batasMundur) {
             p.sasaranPasukan = null
             p.sasaranKerajaan = null
@@ -6918,16 +7018,21 @@ class SimDunia {
             }
             return
         }
-        // EVENT PERDAMAIAN (v8.12): selama
-        // masa damai bot TIDAK memulai
-        // serangan apa pun — pasukannya
-        // PULANG, kerajaannya fokus
-        // menambang, melatih & menabung.
+        // EVENT PERDAMAIAN (v8.12) & POSTUR
+        // EKONOMI/TUMBUH (v8.13): bot TIDAK
+        // memulai serangan apa pun —
+        // pasukannya PULANG, kerajaannya
+        // fokus menambang, melatih,
+        // menyembuhkan & menabung sampai
+        // posturnya berubah jadi PERANG.
         // Yang tetap berjalan (di atas):
         // membela diri, menolong sekutu
         // yang diserang, berburu barbar —
         // yang mulai duluan tetap dilawan.
-        if (perdamaianAktif()) {
+        if (perdamaianAktif() ||
+            kubu.postur == POSTUR_EKONOMI ||
+            kubu.postur == POSTUR_TUMBUH
+        ) {
             p.sasaranPasukan = null
             p.sasaranKerajaan = null
             p.sasaranHoly = false
@@ -7217,6 +7322,7 @@ class SimDunia {
         }
         if (kubu.emas >= 120_000L &&
             !modeBerkembang(kubu) &&
+            kubu.postur != POSTUR_EKONOMI &&
             Random.nextFloat() < 0.25f
         ) {
             val miskin = daftarSekutu(kubu)
@@ -7256,6 +7362,7 @@ class SimDunia {
             rallyMelibatkan(kubu) == null &&
             !modeBerkembang(kubu) &&
             !perdamaianAktif() &&
+            kubu.postur == POSTUR_PERANG &&
             k.garnisun >= 45_000L &&
             Random.nextFloat() < 0.5f
         ) {
@@ -7266,6 +7373,7 @@ class SimDunia {
         } else if (rallyMelibatkan(kubu) == null &&
             !modeBerkembang(kubu) &&
             !perdamaianAktif() &&
+            kubu.postur == POSTUR_PERANG &&
             daftarSekutu(kubu).isNotEmpty() &&
             k.garnisun >= 70_000L &&
             tick - kubu.tikRallyTerakhir >
