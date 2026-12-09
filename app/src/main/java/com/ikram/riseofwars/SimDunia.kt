@@ -151,6 +151,23 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.15 (RISE-WARS-V8.15, perintah
+ * pengguna): (1) PERISAI membubarkan
+ * pengepung seketika — rally pembidik
+ * bubar, pasukan pengepung diperintah
+ * pulang. (2) TAMBANG 120 (kisi 11x11)
+ * + tingkat 💎 Berlian 0,40. (3)
+ * BARBAR 20 gerombolan + hadiah
+ * bertingkat acak x1/x2/x4. (4) MISI
+ * 7 jenis (baru: SEMBUH & KAYA) &
+ * hadiah emas ±2x. (5) KLAN: pemimpin
+ * bisa MENENDANG anggota (jadi tanpa
+ * klan & rawan); kerajaan tanpa klan
+ * kini MINTA IJIN gabung — pemimpin
+ * bot memutuskan (penuh & pemohon
+ * lebih kuat -> terlemah ditendang),
+ * pemimpin pemain memutuskan lewat
+ * panel klan ✉️ + tombol Kick.
  * v8.14 (RISE-WARS-V8.14, perintah
  * pengguna): SKILL PERISAI & TELEPORT
  * untuk SEMUA kerajaan (bot & pemain),
@@ -820,7 +837,7 @@ class SimDunia {
 
         /** Jumlah gerombolan barbar di peta
          *  (v8.0: 10 di peta yang lebih luas). */
-        const val JUMLAH_BARBAR = 10
+        const val JUMLAH_BARBAR = 20
 
         /** Kecepatan gerak gerombolan barbar
          *  (sedikit di bawah pasukan biasa —
@@ -833,6 +850,8 @@ class SimDunia {
         const val MISI_TAMBANG = 2
         const val MISI_BARBAR = 3
         const val MISI_LATIH = 4
+        const val MISI_SEMBUH = 5
+        const val MISI_KAYA = 6
 
         /** Lama buff hadiah misi (±3 menit). */
         const val TIK_BUFF_MISI = 5_400L
@@ -1352,6 +1371,11 @@ class SimDunia {
         var totalMati: Long = 0L
         var totalMembunuh: Long = 0L
 
+        /** Total prajurit disembuhkan di
+         *  rumah sakit (penghitung MISI
+         *  SEMBUH, v8.15). */
+        var totalDisembuhkan: Long = 0L
+
         /** Nama gaya main untuk tampilan panel. */
         fun namaGaya(): String = when (gayaMain) {
             GAYA_BARBAR -> "Barbar"
@@ -1379,13 +1403,23 @@ class SimDunia {
         // tambang (kisi 9x9; sel paling tengah
         // SENGAJA kosong — di sanalah Takhta
         // Raja / Lost Kingdom berdiri).
+        // v8.15 (perintah pengguna): 120
+        // tambang (kisi 11x11) + TINGKAT
+        // BARU 💎 Berlian 0,40 — dua kali
+        // Tambang Emas — supaya gold
+        // mengalir lebih cepat: 8 Berlian,
+        // 24 Emas, 40 Perak, 48 Perunggu.
         val rng = Random(555777L)
-        val lebar = DUNIA / 9f
+        val lebar = DUNIA / 11f
         val lajuList = listOf(
+            0.40f, 0.40f, 0.40f, 0.40f,
+            0.40f, 0.40f, 0.40f, 0.40f,
             0.20f, 0.20f, 0.20f, 0.20f,
             0.20f, 0.20f, 0.20f, 0.20f,
             0.20f, 0.20f, 0.20f, 0.20f,
             0.20f, 0.20f, 0.20f, 0.20f,
+            0.20f, 0.20f, 0.20f, 0.20f,
+            0.20f, 0.20f, 0.20f, 0.20f,
             0.10f, 0.10f, 0.10f, 0.10f,
             0.10f, 0.10f, 0.10f, 0.10f,
             0.10f, 0.10f, 0.10f, 0.10f,
@@ -1394,6 +1428,12 @@ class SimDunia {
             0.10f, 0.10f, 0.10f, 0.10f,
             0.10f, 0.10f, 0.10f, 0.10f,
             0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.10f, 0.10f, 0.10f, 0.10f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
+            0.05f, 0.05f, 0.05f, 0.05f,
             0.05f, 0.05f, 0.05f, 0.05f,
             0.05f, 0.05f, 0.05f, 0.05f,
             0.05f, 0.05f, 0.05f, 0.05f,
@@ -1406,10 +1446,10 @@ class SimDunia {
         val hasil = mutableListOf<Tambang>()
         val namaTerpakai = mutableMapOf<String, Int>()
         var idx = 0
-        for (r in 0 until 9) {
-            for (c in 0 until 9) {
-                // Sel tengah = lokasi Takhta (v7.1).
-                if (r == 4 && c == 4) continue
+        for (r in 0 until 11) {
+            for (c in 0 until 11) {
+                // Sel tengah = lokasi Takhta.
+                if (r == 5 && c == 5) continue
                 val x = ((c + 0.5f) * lebar +
                     (rng.nextFloat() - 0.5f) * 600f)
                     .coerceIn(300f, DUNIA - 300f)
@@ -2277,6 +2317,9 @@ class SimDunia {
             kubu.kerajaan.garnisunKuda += mauKuda
             total += mauKuda
         }
+        if (total > 0L) {
+            kubu.totalDisembuhkan += total
+        }
         return total
     }
 
@@ -2440,6 +2483,8 @@ class SimDunia {
                 .append('|')
                 .append(kubu.totalBarbarDikalahkan)
                 .append('|').append(kubu.buffMisiSampai)
+                .append('|')
+                .append(kubu.totalDisembuhkan)
                 .append('\n')
             val k = kubu.kerajaan
             sb.append("KERAJAAN|").append(kubu.indeks)
@@ -2672,6 +2717,9 @@ class SimDunia {
                             f.getOrNull(14)?.toLong() ?: 0L
                         kubu.buffMisiSampai =
                             f.getOrNull(15)?.toLong() ?: 0L
+                        kubu.totalDisembuhkan =
+                            f.getOrNull(16)?.toLong()
+                                ?: 0L
                     }
                     "KERAJAAN" -> {
                         val k = kubus[f[1].toInt()].kerajaan
@@ -3512,6 +3560,35 @@ class SimDunia {
             tick + TIK_PERISAI
         kubu.tikPerisaiSkillSiap =
             tick + TIK_CD_SKILL
+        // (v8.15, perintah pengguna) Begitu
+        // perisai menyala, PENGEPUNG
+        // DIBUBARKAN SEKETIKA: rally yang
+        // membidik benteng ini bubar &
+        // pasukan biasa yang mengepungnya
+        // diperintah PULANG ke bentengnya
+        // sendiri — tak ada lagi pasukan
+        // musuh berdiri diam di gerbang
+        // menunggu perisai turun.
+        for (r in rallies.toList()) {
+            if (r.targetKerajaan === kubu.kerajaan) {
+                bubarRally(
+                    r, "target berperisai — rally bubar"
+                )
+            }
+        }
+        for (kb in kubus) {
+            if (kb === kubu) continue
+            for (p in kb.semuaPasukan()) {
+                if (p.sasaranKerajaan ===
+                    kubu.kerajaan
+                ) {
+                    p.sasaranKerajaan = null
+                    p.targetX = kb.kerajaan.x
+                    p.targetY = kb.kerajaan.y
+                    p.punyaTarget = true
+                }
+            }
+        }
         catatPeristiwa(
             "🛡️ " + kubu.nama +
                 " mengaktifkan SKILL PERISAI — " +
@@ -3618,6 +3695,21 @@ class SimDunia {
 
     /** Antrean undangan klan UNTUK PEMAIN (ID klan). */
     val undanganPemain = mutableListOf<Int>()
+
+    /** Satu permintaan bergabung ke klan
+     *  (v8.15): pemohon (indeks kubu) ->
+     *  klan tujuan. Menunggu keputusan
+     *  PEMIMPIN klan itu (bot memutuskan
+     *  di giliran aliansinya; pemimpin
+     *  pemain memutuskan lewat panel
+     *  klan ✉️). Tidak disimpan di save. */
+    data class PermintaanKlan(
+        val pemohon: Int,
+        val klanId: Int
+    )
+
+    val permintaanKlan =
+        mutableListOf<PermintaanKlan>()
 
     /** Undangan tertunda untuk bot: indeks penerima
      *  -> ID klan pengundang. */
@@ -3816,6 +3908,116 @@ class SimDunia {
         )
     }
 
+    /** Minta bergabung ke klan (v8.15,
+     *  perintah pengguna): kerajaan tanpa
+     *  klan kini harus IJIN ke pemimpin
+     *  klan tujuan — tak bisa lagi masuk
+     *  seketika seperti v8.0. Satu
+     *  permintaan tertunda per kerajaan. */
+    fun mintaGabungKlan(
+        pemohon: Kubu, klanId: Int
+    ): Boolean {
+        if (!eraKlanDimulai) return false
+        if (pemohon.klanId != 0) return false
+        if (pemohon.kerajaan.hancur) return false
+        if (klanId !in namaKlan) return false
+        if (anggotaKlan(klanId).size >=
+            MAKS_ANGGOTA_KLAN
+        ) {
+            return false
+        }
+        if (permintaanKlan.any {
+                it.pemohon == pemohon.indeks
+            }
+        ) {
+            return false
+        }
+        permintaanKlan.add(
+            PermintaanKlan(pemohon.indeks, klanId)
+        )
+        return true
+    }
+
+    /** Keluarkan anggota dari klan
+     *  (v8.15, perintah pengguna): hanya
+     *  PEMIMPIN klan yang bisa. Yang
+     *  dikeluarkan menjadi tanpa klan —
+     *  tanpa sekutu, sangat rawan
+     *  diserang. */
+    fun tendangDariKlan(
+        pemimpin: Kubu, target: Kubu
+    ): Boolean {
+        val klanId = pemimpin.klanId
+        if (klanId == 0) return false
+        if (!pemimpinKah(pemimpin)) return false
+        if (target.klanId != klanId) return false
+        if (target === pemimpin) return false
+        target.klanId = 0
+        permintaanKlan.removeAll {
+            it.pemohon == target.indeks
+        }
+        catatPeristiwa(
+            "👢 " + target.nama +
+                " DIKELUARKAN dari " +
+                namaKlanDari(klanId) +
+                " oleh pemimpinnya — kini " +
+                "tanpa klan!"
+        )
+        return true
+    }
+
+    /** Pemimpin BOT memutuskan permintaan
+     *  yang masuk ke klannya (v8.15):
+     *  terima bila masih ada tempat;
+     *  bila penuh & pemohon lebih kuat
+     *  dari anggota terlemah, yang
+     *  terlemah DITENDANG demi pemohon.
+     *  Pemimpin pemain tidak diproses di
+     *  sini — pemain memutuskan sendiri
+     *  lewat panel klan ✉️. */
+    private fun prosesPermintaanKlan(
+        pemimpin: Kubu
+    ) {
+        val klanId = pemimpin.klanId
+        if (klanId == 0 || pemimpin.pemain) return
+        if (!pemimpinKah(pemimpin)) return
+        val masuk = permintaanKlan
+            .filter { it.klanId == klanId }
+        for (req in masuk) {
+            val pemohon =
+                kubus.getOrNull(req.pemohon)
+                    ?: continue
+            if (pemohon.klanId != 0 ||
+                pemohon.kerajaan.hancur
+            ) {
+                permintaanKlan.remove(req)
+                continue
+            }
+            if (anggotaKlan(klanId).size <
+                MAKS_ANGGOTA_KLAN
+            ) {
+                permintaanKlan.remove(req)
+                gabungKlan(pemohon, klanId)
+            } else {
+                val terlemah = anggotaKlan(klanId)
+                    .filter { it !== pemimpin }
+                    .minByOrNull { powerKubu(it) }
+                if (terlemah != null &&
+                    powerKubu(pemohon) >
+                    powerKubu(terlemah)
+                ) {
+                    permintaanKlan.remove(req)
+                    tendangDariKlan(
+                        pemimpin, terlemah
+                    )
+                    gabungKlan(pemohon, klanId)
+                } else {
+                    permintaanKlan.remove(req)
+                }
+            }
+        }
+    }
+
     /**
      * Akal bot menerima undangan klan (deterministik,
      * menurut gaya): pada dasarnya terima bila POWER
@@ -3880,6 +4082,8 @@ class SimDunia {
             MISI_KEPUNG -> kubu.totalDamageKerajaan
             MISI_TAMBANG -> kubu.totalHasilTambang
             MISI_BARBAR -> kubu.totalBarbarDikalahkan
+            MISI_SEMBUH -> kubu.totalDisembuhkan
+            MISI_KAYA -> kubu.emas
             else -> kubu.totalLatih
         }
 
@@ -3901,6 +4105,14 @@ class SimDunia {
             MISI_BARBAR ->
                 "🪓 Kalahkan " + m.target +
                     " gerombolan BARBAR"
+            MISI_SEMBUH ->
+                "🏥 Sembuhkan " +
+                    MesinPerang.formatAngka(m.target) +
+                    " prajurit di rumah sakit"
+            MISI_KAYA ->
+                "💰 Tambah kekayaan kas sebesar " +
+                    MesinPerang.formatAngka(m.target) +
+                    " emas"
             else ->
                 "🎖️ Latih " +
                     MesinPerang.formatAngka(m.target) +
@@ -3917,25 +4129,49 @@ class SimDunia {
             ) + " emas"
         }
 
-    /** Buat misi acak baru untuk kubu ini. */
+    /** Buat misi acak baru untuk kubu ini.
+     *  (v8.15, perintah pengguna: misi &
+     *  hadiah diperbanyak — 7 jenis kini,
+     *  hadiah emas dinaikkan ±dua kali
+     *  supaya bot & pemain rajin
+     *  menyelesaikan quest dan tumbuh
+     *  lebih cepat.) */
     private fun buatMisi(kubu: Kubu) {
-        val jenis = Random.nextInt(5)
+        val jenis = Random.nextInt(7)
         val m = when (jenis) {
             MISI_BURU -> MisiAktif(
                 jenis, 30_000L,
-                kubu.totalMembunuh, 30_000L, false
+                kubu.totalMembunuh, 60_000L, false
             )
             MISI_KEPUNG -> MisiAktif(
                 jenis, 120_000L,
-                kubu.totalDamageKerajaan, 45_000L, false
+                kubu.totalDamageKerajaan, 90_000L, false
             )
-            MISI_TAMBANG -> MisiAktif(
-                jenis, 60_000L,
-                kubu.totalHasilTambang, 0L, true
-            )
+            MISI_TAMBANG ->
+                if (Random.nextBoolean()) {
+                    MisiAktif(
+                        jenis, 60_000L,
+                        kubu.totalHasilTambang,
+                        55_000L, false
+                    )
+                } else {
+                    MisiAktif(
+                        jenis, 60_000L,
+                        kubu.totalHasilTambang,
+                        0L, true
+                    )
+                }
             MISI_BARBAR -> MisiAktif(
                 jenis, 2L,
-                kubu.totalBarbarDikalahkan, 35_000L, false
+                kubu.totalBarbarDikalahkan, 70_000L, false
+            )
+            MISI_SEMBUH -> MisiAktif(
+                jenis, 20_000L,
+                kubu.totalDisembuhkan, 50_000L, false
+            )
+            MISI_KAYA -> MisiAktif(
+                jenis, 75_000L,
+                kubu.emas, 0L, true
             )
             else -> MisiAktif(
                 jenis, 40_000L,
@@ -4360,6 +4596,11 @@ class SimDunia {
     /** Pemain bergabung ke klan MANA PUN yang
      *  belum penuh TANPA undangan (v8.0, bebas
      *  keluar masuk). Null = berhasil. */
+    /** (v8.15) Pemain MINTA IJIN gabung:
+     *  pemimpin klan (bot) memutuskan di
+     *  giliran aliansinya — biasanya
+     *  diterima bila belum penuh. Null =
+     *  permintaan terkirim. */
     fun pemainGabungKlanBebas(klanId: Int): String? {
         val pemain = pemainKubu()
         if (!eraKlanDimulai) return "Era Klan belum dimulai"
@@ -4370,7 +4611,63 @@ class SimDunia {
         if (anggotaKlan(klanId).size >= MAKS_ANGGOTA_KLAN) {
             return "Klan itu sudah penuh (maks 10)"
         }
-        gabungKlan(pemain, klanId)
+        if (!mintaGabungKlan(pemain, klanId)) {
+            return "Kamu sudah punya permintaan " +
+                "yang menunggu keputusan"
+        }
+        return null
+    }
+
+    /** Pemimpin pemain MENERIMA pemohon
+     *  dari panel klan ✉️ (v8.15). */
+    fun pemainTerimaPermintaan(
+        indeksPemohon: Int
+    ): String? {
+        val pemain = pemainKubu()
+        if (!pemimpinKah(pemain)) {
+            return "Kamu bukan pemimpin klan"
+        }
+        val req = permintaanKlan.firstOrNull {
+            it.pemohon == indeksPemohon &&
+                it.klanId == pemain.klanId
+        } ?: return "Permintaan itu sudah tidak ada"
+        val pemohon = kubus.getOrNull(indeksPemohon)
+            ?: return "Kerajaan itu sudah tiada"
+        if (anggotaKlan(pemain.klanId).size >=
+            MAKS_ANGGOTA_KLAN
+        ) {
+            return "Klanmu sudah penuh (maks 10)"
+        }
+        permintaanKlan.remove(req)
+        gabungKlan(pemohon, pemain.klanId)
+        return null
+    }
+
+    /** Pemimpin pemain MENOLAK pemohon
+     *  dari panel klan ✉️ (v8.15). */
+    fun pemainTolakPermintaan(indeksPemohon: Int) {
+        val pemain = pemainKubu()
+        permintaanKlan.removeAll {
+            it.pemohon == indeksPemohon &&
+                it.klanId == pemain.klanId
+        }
+    }
+
+    /** Pemimpin pemain MENENDANG anggota
+     *  dari panel klan (v8.15). */
+    fun pemainTendangAnggota(
+        indeksTarget: Int
+    ): String? {
+        val pemain = pemainKubu()
+        if (!pemimpinKah(pemain)) {
+            return "Kamu bukan pemimpin klan"
+        }
+        val target = kubus.getOrNull(indeksTarget)
+            ?: return "Kerajaan itu sudah tiada"
+        if (!tendangDariKlan(pemain, target)) {
+            return "Tidak bisa mengeluarkan " +
+                "anggota itu"
+        }
         return null
     }
 
@@ -6208,7 +6505,22 @@ class SimDunia {
                     kubus.getOrNull(it)
                 }
                 if (pemenang != null) {
-                    val hadiah = b.kolamAwal / 2L
+                    // (v8.15, perintah pengguna)
+                    // Hadiah barbar BERTINGKAT
+                    // ACAK: x1 biasa (55%), x2
+                    // BESAR (35%), x4 JACKPOT
+                    // (10%) dari separuh
+                    // kekuatan awal — raid
+                    // barbar kini jauh lebih
+                    // menggiurkan.
+                    val lemparan = Random.nextFloat()
+                    val kali = when {
+                        lemparan < 0.10f -> 4L
+                        lemparan < 0.45f -> 2L
+                        else -> 1L
+                    }
+                    val hadiah =
+                        b.kolamAwal / 2L * kali
                     pemenang.emas += hadiah
                     pemenang.totalBarbarDikalahkan++
                     catatPeristiwa(
@@ -6219,7 +6531,12 @@ class SimDunia {
                             pemenang.nama + "! Hadiah " +
                             "🪙 " + MesinPerang.formatAngka(
                                 hadiah
-                            ) + " emas."
+                            ) + " emas." +
+                            when (kali) {
+                                4L -> " 🎰 JACKPOT x4!!"
+                                2L -> " ✨ Hadiah BESAR x2!"
+                                else -> ""
+                            }
                     )
                     repeat(10) {
                         tambahPartikel(b.x, b.y)
@@ -7498,6 +7815,11 @@ class SimDunia {
         // menimbang undangannya di giliran
         // keputusannya sendiri.
         if (eraKlanDimulai) {
+            // (v8.15) Pemimpin bot memutuskan
+            // permintaan gabung yang masuk.
+            if (pemimpinKah(kubu)) {
+                prosesPermintaanKlan(kubu)
+            }
             if (pemimpinKah(kubu) &&
                 anggotaKlan(kubu.klanId).size <
                 MAKS_ANGGOTA_KLAN &&
@@ -7524,12 +7846,15 @@ class SimDunia {
                     undanganBot.remove(kubu.indeks)
                 }
             }
-            // Bebas keluar masuk (v8.0): bot tanpa
-            // klan kadang langsung bergabung ke
-            // klan terkuat yang belum penuh, tanpa
-            // menunggu undangan; anggota klan yang
-            // jauh lebih lemah kadang PINDAH ke
-            // klan terkuat.
+            // (v8.15) Bot tanpa klan kini
+            // MINTA IJIN ke klan terkuat
+            // yang belum penuh (keputusan
+            // di tangan pemimpinnya) —
+            // menggantikan gabung seketika
+            // v8.0. Anggota klan yang jauh
+            // lebih lemah kadang PINDAH ke
+            // klan terkuat (tetap seketika:
+            // ia berpindah, bukan melamar).
             if (kubu.klanId == 0 && undangan == null &&
                 Random.nextFloat() < 0.25f
             ) {
@@ -7540,7 +7865,7 @@ class SimDunia {
                     }
                     .maxByOrNull { powerKlan(it) }
                 if (tujuan != null) {
-                    gabungKlan(kubu, tujuan)
+                    mintaGabungKlan(kubu, tujuan)
                 }
             } else if (kubu.klanId != 0 &&
                 !pemimpinKah(kubu) &&

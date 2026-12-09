@@ -1099,7 +1099,14 @@ class BattleActivity : AndroidApplication() {
         val detikJalan =
             (jarak / (SimDunia.KECEPATAN_TAMBANG * 30.3f))
                 .toInt()
-        var info = "Hasil: ${t.laju} koin/dtk/prajurit • " +
+        val tingkat = when {
+            t.laju >= 0.40f -> "💎 Berlian"
+            t.laju >= 0.20f -> "🥇 Emas"
+            t.laju >= 0.10f -> "🥈 Perak"
+            else -> "🥉 Perunggu"
+        }
+        var info = "Tingkat: $tingkat • " +
+            "Hasil: ${t.laju} koin/dtk/prajurit • " +
             "saku ${SimDunia.KOIN_PER_PRAJURIT_TAMBANG} " +
             "koin/prajurit" +
             "\nJarak dari kerajaanmu: ±$detikJalan dtk " +
@@ -2652,10 +2659,12 @@ class BattleActivity : AndroidApplication() {
                 "kerajaan ber-POWER tertinggi di " +
                 "🏆 Leaderboard mendirikan klannya dan " +
                 "mengundang kerajaan lain bergabung " +
-                "(maks 10 per klan). Sesudah itu siapa " +
-                "pun BEBAS gabung klan mana pun yang " +
-                "belum penuh, dan bebas keluar kapan " +
-                "pun (v8.0).\n\n" +
+                "(maks 10 per klan). Sesudah itu " +
+                "kerajaan tanpa klan MINTA IJIN " +
+                "gabung ke pemimpin klan (v8.15), " +
+                "pemimpin bisa MENENDANG anggota, " +
+                "dan siapa pun bebas keluar kapan " +
+                "pun.\n\n" +
                 "⚡ POWERmu: " +
                 MesinPerang.formatAngka(sim.powerKubu(pemain)) +
                 " (peringkat " + sim.peringkatPemain() +
@@ -2666,10 +2675,18 @@ class BattleActivity : AndroidApplication() {
         if (klanKu == 0) {
             tvKlanJudul.text = "🛡️ KLAN — belum berklan"
             var info = "Kamu belum bergabung dengan " +
-                "klan mana pun.\nKini BEBAS: gabung " +
-                "langsung klan mana pun yang belum " +
-                "penuh lewat tombol di bawah — tanpa " +
-                "perlu undangan (v8.0)."
+                "klan mana pun.\nUntuk bergabung " +
+                "kini harus MINTA IJIN ke pemimpin " +
+                "klan lewat tombol di bawah (v8.15) " +
+                "— kecuali diundang langsung."
+            val mintaanku = sim.permintaanKlan
+                .firstOrNull { it.pemohon == pemain.indeks }
+            if (mintaanku != null) {
+                info += "\n\n⏳ Permintaanmu ke " +
+                    sim.namaKlanDari(mintaanku.klanId) +
+                    " sedang menunggu keputusan " +
+                    "pemimpinnya."
+            }
             if (sim.undanganPemain.isNotEmpty()) {
                 info += "\n\n📩 Ada " +
                     sim.undanganPemain.size +
@@ -2721,14 +2738,16 @@ class BattleActivity : AndroidApplication() {
                 }
                 wadahKlanAksi.addView(
                     buatTombolKlan(
-                        "🚪 Gabung " + sim.namaKlanDari(id) +
+                        "📩 Minta Gabung " +
+                            sim.namaKlanDari(id) +
                             " (" + jumlah + "/10)"
                     ) {
                         val gagal =
                             sim.pemainGabungKlanBebas(id)
                         kabarToast(
-                            gagal ?: "🏰 Selamat datang " +
-                                "di klan!"
+                            gagal ?: "📩 Permintaan " +
+                                "terkirim! Tunggu " +
+                                "keputusan pemimpinnya."
                         )
                         segarkanPanelKlan()
                         segarkanUi()
@@ -2754,7 +2773,73 @@ class BattleActivity : AndroidApplication() {
                 " — ⚡ " +
                 MesinPerang.formatAngka(sim.powerKubu(a))
         }
-        tvKlanInfo.text = info
+        // (v8.15) ✉️ Permintaan gabung untuk
+        // pemimpin pemain + tombol Kick.
+        if (sim.pemimpinKah(pemain)) {
+            val masuk = sim.permintaanKlan
+                .filter { it.klanId == klanKu }
+            if (masuk.isNotEmpty()) {
+                tvKlanInfo.text = info +
+                    "\n\n✉️ Ada " + masuk.size +
+                    " permintaan bergabung — " +
+                    "putuskan di tombol bawah ini."
+            }
+            for (req in masuk) {
+                val pemohon =
+                    sim.kubus.getOrNull(req.pemohon)
+                        ?: continue
+                wadahKlanAksi.addView(
+                    buatTombolKlan(
+                        "✉️ Terima " + pemohon.nama +
+                            " (⚡ " +
+                            MesinPerang.formatAngka(
+                                sim.powerKubu(pemohon)
+                            ) + ")"
+                    ) {
+                        val gagal =
+                            sim.pemainTerimaPermintaan(
+                                req.pemohon
+                            )
+                        kabarToast(
+                            gagal ?: "🏰 " +
+                                pemohon.nama +
+                                " bergabung!"
+                        )
+                        segarkanPanelKlan()
+                        segarkanUi()
+                    }
+                )
+                wadahKlanAksi.addView(
+                    buatTombolKlan(
+                        "✉️ Tolak " + pemohon.nama
+                    ) {
+                        sim.pemainTolakPermintaan(
+                            req.pemohon
+                        )
+                        segarkanPanelKlan()
+                    }
+                )
+            }
+            for (a in anggota) {
+                if (a === pemain) continue
+                wadahKlanAksi.addView(
+                    buatTombolKlan(
+                        "👢 Kick " + a.nama
+                    ) {
+                        val gagal =
+                            sim.pemainTendangAnggota(
+                                a.indeks
+                            )
+                        kabarToast(
+                            gagal ?: "👢 " + a.nama +
+                                " dikeluarkan!"
+                        )
+                        segarkanPanelKlan()
+                        segarkanUi()
+                    }
+                )
+            }
+        }
         if (sim.pemimpinKah(pemain)) {
             if (anggota.size < SimDunia.MAKS_ANGGOTA_KLAN) {
                 val kandidat = sim.kubus.filter {

@@ -522,9 +522,10 @@ class RowGame : ApplicationAdapter() {
     /** Gundukan tambang (v4.8): tiga puncak batu,
      *  bintik emas, dan cincin kelas hasil di tanah. */
     private fun gambarTambang(t: SimDunia.Tambang) {
-        // Cincin kelas: emas = kaya, perak = sedang,
-        // perunggu = miskin.
+        // Cincin kelas: berlian (v8.15) = terkaya,
+        // lalu emas, perak, perunggu.
         renderer.color = when {
+            t.laju >= 0.40f -> Color.valueOf("#4DD0E1")
             t.laju >= 0.20f -> Color.valueOf("#FFC93D")
             t.laju >= 0.10f -> Color.valueOf("#CFD8DC")
             else -> Color.valueOf("#A1887F")
