@@ -51,6 +51,24 @@ class RowGame : ApplicationAdapter() {
      *  (sentuh singkat tanpa seret): indeks kubu pemilik. */
     var onKetukKerajaan: ((Int) -> Unit)? = null
 
+    /** Dipanggil saat pemain MENAHAN satu
+     *  titik di peta ±0,6 detik tanpa
+     *  bergeser (v8.14): tawarkan skill
+     *  teleport ke titik dunia itu. */
+    var onTahanPeta: ((Float, Float) -> Unit)? =
+        null
+
+    // Keadaan tahan (ditulis prosesor
+    // sentuh, dibaca pemeriksa di render).
+    @Volatile
+    private var tahanTurunX: Int = 0
+    @Volatile
+    private var tahanTurunY: Int = 0
+    @Volatile
+    private var tahanTurunWaktu: Long = 0L
+    @Volatile
+    private var tahanSudah: Boolean = true
+
     /** Ketukan pada HOLY (v7.0): bangunan suci di
      *  tengah peta. */
     var onKetukHoly: (() -> Unit)? = null
@@ -184,10 +202,39 @@ class RowGame : ApplicationAdapter() {
             return
         }
         try {
+            periksaTahanPeta()
             gambarSatuFrame()
         } catch (t: Throwable) {
             tangkap(t)
         }
+    }
+
+    /** TAHAN PETA (v8.14): jari menahan
+     *  satu titik di mode geser peta
+     *  selama >= 600 ms tanpa bergeser
+     *  lebih dari 30 px -> picu
+     *  onTahanPeta SEKALI per tekanan. */
+    private fun periksaTahanPeta() {
+        if (tahanSudah || modeSentuh != 2) return
+        if (!Gdx.input.isTouched(0)) return
+        if (System.currentTimeMillis() -
+            tahanTurunWaktu < 600L
+        ) {
+            return
+        }
+        val geser = hypot(
+            (Gdx.input.getX(0) - tahanTurunX)
+                .toFloat(),
+            (Gdx.input.getY(0) - tahanTurunY)
+                .toFloat()
+        )
+        if (geser > 30f) return
+        tahanSudah = true
+        val dunia = keDunia(
+            tahanTurunX.toFloat(),
+            tahanTurunY.toFloat()
+        )
+        onTahanPeta?.invoke(dunia.x, dunia.y)
     }
 
     /** Minta kamera kembali ke kerajaan pemain
@@ -1254,6 +1301,10 @@ class RowGame : ApplicationAdapter() {
                 turunX = screenX
                 turunY = screenY
                 turunWaktu = System.currentTimeMillis()
+                tahanTurunX = screenX
+                tahanTurunY = screenY
+                tahanTurunWaktu = turunWaktu
+                tahanSudah = false
                 val dunia = keDunia(screenX.toFloat(), screenY.toFloat())
                 val pp = sim.pemainKubu().semuaPasukan()
                     .filter { !it.musnah }

@@ -151,6 +151,22 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.14 (RISE-WARS-V8.14, perintah
+ * pengguna): SKILL PERISAI & TELEPORT
+ * untuk SEMUA kerajaan (bot & pemain),
+ * masing-masing cooldown 1 jam.
+ * Perisai: 10 menit benteng kebal
+ * (memakai perisaiSampai v7.0; runtuh
+ * bila pasukan pemiliknya menyerang).
+ * Bot mengaktifkannya saat diserang &
+ * (dibidik rally atau HP < 70%), dan
+ * TELEPORT kabur ke titik teraman
+ * bila HP < 30% & perisai tak
+ * tersedia. Pemain: tombol skill
+ * perisai di layar; teleport dengan
+ * MENAHAN titik tujuan di peta lalu
+ * menekan tombol Teleport yang
+ * muncul. Cooldown tersimpan (SKILL).
  * v8.13 (RISE-WARS-V8.13, perintah
  * pengguna): POSTUR STRATEGI BOT —
  * diagnosis terukur lebih dulu: tanpa
@@ -772,6 +788,10 @@ class SimDunia {
          *  kapan (atau apakah) ia datang.
          *  Angka2 pilihan asisten. */
         const val TIK_DAMAI_LAMA = 18_180L
+
+        /** Cooldown SKILL perisai & teleport
+         *  (v8.14): 1 jam permainan. */
+        const val TIK_CD_SKILL = 109_080L
         const val TIK_DAMAI_JEDA = 36_360L
         const val PELUANG_DAMAI_PER_MENIT = 0.03f
 
@@ -1277,6 +1297,12 @@ class SimDunia {
          *  sesudah permainan dimuat. */
         var postur: Int = 0
         var tikPosturSampai: Long = 0L
+
+        /** Tik kesiapan SKILL (v8.14):
+         *  perisai & teleport, masing-masing
+         *  cooldown 1 jam. Disimpan di save. */
+        var tikPerisaiSkillSiap: Long = 0L
+        var tikTeleportSiap: Long = 0L
 
         /** Penghitung seumur pertempuran untuk
          *  MISI (v7.2): damage HP kerajaan musuh,
@@ -2344,6 +2370,19 @@ class SimDunia {
             .append('|')
             .append(tikPerdamaianTerakhir)
             .append('\n')
+        for (kubu in kubus) {
+            if (kubu.tikPerisaiSkillSiap > 0L ||
+                kubu.tikTeleportSiap > 0L
+            ) {
+                sb.append("SKILL|")
+                    .append(kubu.indeks)
+                    .append('|')
+                    .append(kubu.tikPerisaiSkillSiap)
+                    .append('|')
+                    .append(kubu.tikTeleportSiap)
+                    .append('\n')
+            }
+        }
         for ((idKlan, nama) in namaKlan) {
             sb.append("KLAN|").append(idKlan)
                 .append('|')
@@ -2535,6 +2574,10 @@ class SimDunia {
         // pasukan & rally butuh dua tahap).
         var tikBaru = 0L
         var damaiSampaiBaru = 0L
+        val skillPerisaiBaru =
+            mutableMapOf<Int, Long>()
+        val skillTeleportBaru =
+            mutableMapOf<Int, Long>()
         var damaiTerakhirBaru = -1_000_000L
         var perangBaru = false
         var eraKlanBaru = false
@@ -2557,6 +2600,19 @@ class SimDunia {
                 val f = b.split("|")
                 when (f[0]) {
                     "TIK" -> tikBaru = f[1].toLong()
+                    "SKILL" -> {
+                        val idxSkill =
+                            f.getOrNull(1)?.toInt()
+                                ?: -1
+                        if (idxSkill >= 0) {
+                            skillPerisaiBaru[idxSkill] =
+                                f.getOrNull(2)
+                                    ?.toLong() ?: 0L
+                            skillTeleportBaru[idxSkill] =
+                                f.getOrNull(3)
+                                    ?.toLong() ?: 0L
+                        }
+                    }
                     "DAMAI" -> {
                         damaiSampaiBaru =
                             f.getOrNull(1)?.toLong()
@@ -2653,6 +2709,14 @@ class SimDunia {
         tick = tikBaru
         tikPerdamaianSampai = damaiSampaiBaru
         tikPerdamaianTerakhir = damaiTerakhirBaru
+        for ((idxSkill, siap) in skillPerisaiBaru) {
+            kubus.getOrNull(idxSkill)
+                ?.tikPerisaiSkillSiap = siap
+        }
+        for ((idxSkill, siap) in skillTeleportBaru) {
+            kubus.getOrNull(idxSkill)
+                ?.tikTeleportSiap = siap
+        }
         masaPerangBerbahaya = perangBaru
         peringatanPerang = perangBaru
         eraKlanDimulai = eraKlanBaru
@@ -3431,6 +3495,119 @@ class SimDunia {
     fun perisaiAktif(kubu: Kubu): Boolean =
         tick < kubu.kerajaan.perisaiSampai
 
+    /** SKILL PERISAI (v8.14, perintah
+     *  pengguna): aktifkan perisai 10
+     *  menit (TIK_PERISAI) — benteng tak
+     *  bisa diserang/dirusak selama itu;
+     *  cooldown 1 jam. Aturan lama tetap:
+     *  perisai RUNTUH bila pasukan
+     *  pemiliknya menyerang pihak lain. */
+    fun aktifkanPerisaiSkill(kubu: Kubu): Boolean {
+        if (kubu.kerajaan.hancur) return false
+        if (perisaiAktif(kubu)) return false
+        if (tick < kubu.tikPerisaiSkillSiap) {
+            return false
+        }
+        kubu.kerajaan.perisaiSampai =
+            tick + TIK_PERISAI
+        kubu.tikPerisaiSkillSiap =
+            tick + TIK_CD_SKILL
+        catatPeristiwa(
+            "🛡️ " + kubu.nama +
+                " mengaktifkan SKILL PERISAI — " +
+                "bentengnya tak bisa diserang " +
+                "selama 10 menit!"
+        )
+        return true
+    }
+
+    /** Titik teleport aman: titik kisi
+     *  terjauh dari semua benteng lain &
+     *  cukup jauh dari Lost Kingdom
+     *  (pola yang sama dengan teleport
+     *  runtuh v7.0). */
+    fun titikTeleportAman(kubu: Kubu):
+        Pair<Float, Float> {
+        val k = kubu.kerajaan
+        var terbaikX = k.x
+        var terbaikY = k.y
+        var skorTerbaik = -1f
+        var gx = 800f
+        while (gx <= DUNIA - 800f) {
+            var gy = 800f
+            while (gy <= DUNIA - 800f) {
+                if (hypot(gx - holyX, gy - holyY) >=
+                    1_200f
+                ) {
+                    var skor = Float.MAX_VALUE
+                    for (lain in kubus) {
+                        if (lain.kerajaan === k) {
+                            continue
+                        }
+                        val d = hypot(
+                            gx - lain.kerajaan.x,
+                            gy - lain.kerajaan.y
+                        )
+                        if (d < skor) skor = d
+                    }
+                    if (skor > skorTerbaik) {
+                        skorTerbaik = skor
+                        terbaikX = gx
+                        terbaikY = gy
+                    }
+                }
+                gy += 700f
+            }
+            gx += 700f
+        }
+        return terbaikX to terbaikY
+    }
+
+    /** SKILL TELEPORT (v8.14, perintah
+     *  pengguna): pindahkan benteng ke
+     *  titik lain di peta; cooldown 1
+     *  jam. Seperti teleport runtuh
+     *  (rally pembidik bubar, pengepung
+     *  kehilangan sasaran) tapi TANPA
+     *  jarahan & TANPA pemulihan HP. */
+    fun teleportSkill(
+        kubu: Kubu, x: Float, y: Float
+    ): Boolean {
+        val k = kubu.kerajaan
+        if (k.hancur) return false
+        if (tick < kubu.tikTeleportSiap) {
+            return false
+        }
+        val nx = x.coerceIn(200f, DUNIA - 200f)
+        val ny = y.coerceIn(200f, DUNIA - 200f)
+        for (r in rallies.toList()) {
+            if (r.targetKerajaan === k) {
+                bubarRally(
+                    r, "target teleport — pasukan pulang"
+                )
+            }
+        }
+        k.x = nx
+        k.y = ny
+        k.diserang = false
+        for (kb in kubus) {
+            for (p in kb.semuaPasukan()) {
+                if (p.sasaranKerajaan === k) {
+                    p.sasaranKerajaan = null
+                }
+            }
+        }
+        kubu.tikTeleportSiap = tick + TIK_CD_SKILL
+        catatPeristiwa(
+            "🌀 " + kubu.nama +
+                " memakai SKILL TELEPORT — " +
+                "bentengnya pindah ke tempat " +
+                "lain di peta!"
+        )
+        repeat(14) { tambahPartikel(k.x, k.y) }
+        return true
+    }
+
     /** Fase pembangunan awal (v7.0): sebelum era
      *  klan, bot fokus membangun & menambang. */
     val fasePembangunan: Boolean
@@ -3987,6 +4164,47 @@ class SimDunia {
      *  Holy; teks gagal atau null. Infantri
      *  didahulukan, kavaleri bila infantri tak
      *  berada di lapangan. */
+    /** SKILL PERISAI pemain (v8.14). */
+    fun pemainAktifkanPerisai(): String? {
+        val pemain = pemainKubu()
+        if (perisaiAktif(pemain)) {
+            return "Perisaimu masih aktif"
+        }
+        if (tick < pemain.tikPerisaiSkillSiap) {
+            return "Skill perisai masih cooldown"
+        }
+        aktifkanPerisaiSkill(pemain)
+        return null
+    }
+
+    /** SKILL TELEPORT pemain (v8.14):
+     *  tujuan dipilih pemain dengan
+     *  menahan titik di peta. */
+    fun pemainTeleport(x: Float, y: Float): String? {
+        val pemain = pemainKubu()
+        if (tick < pemain.tikTeleportSiap) {
+            return "Skill teleport masih cooldown"
+        }
+        if (hypot(x - holyX, y - holyY) < 400f) {
+            return "Terlalu dekat dengan " +
+                "Lost Kingdom"
+        }
+        val terlaluDekat = kubus.any {
+            it !== pemain &&
+                !it.kerajaan.hancur &&
+                hypot(
+                    x - it.kerajaan.x,
+                    y - it.kerajaan.y
+                ) < 300f
+        }
+        if (terlaluDekat) {
+            return "Terlalu dekat dengan " +
+                "benteng lain"
+        }
+        teleportSkill(pemain, x, y)
+        return null
+    }
+
     fun pemainSerangHoly(): String? {
         // (v8.8) Memerintah BISA kapan pun:
         // pasukan berjalan ke takhta & menunggu
@@ -6452,6 +6670,44 @@ class SimDunia {
                 tick >= kubu.tikPosturSampai
             ) {
                 nilaiPostur(kubu)
+            }
+            // SKILL BOT (v8.14): seperti
+            // pemain manusia yang kepepet —
+            // benteng diserang DAN (rally
+            // musuh membidiknya ATAU HP di
+            // bawah 70%) -> aktifkan PERISAI
+            // (kecuali ia sendiri sedang
+            // mengepung: perisainya akan
+            // runtuh seketika oleh aturan
+            // penyerang). Bila HP kritis
+            // (< 30%) dan perisai tak
+            // tersedia -> TELEPORT kabur ke
+            // titik teraman di peta.
+            if (k.diserang && !perisaiAktif(kubu)) {
+                val dibidikRally = rallies.any {
+                    it.targetKerajaan === k &&
+                        it.kolam > 0L
+                }
+                val sedangMengepung =
+                    kubu.semuaPasukan().any {
+                        it.sasaranKerajaan != null
+                    }
+                if ((dibidikRally ||
+                        k.hp < HP_KERAJAAN * 70L / 100L) &&
+                    !sedangMengepung
+                ) {
+                    aktifkanPerisaiSkill(kubu)
+                }
+                if (k.hp < HP_KERAJAAN * 30L / 100L &&
+                    !perisaiAktif(kubu) &&
+                    tick >= kubu.tikTeleportSiap
+                ) {
+                    val titik =
+                        titikTeleportAman(kubu)
+                    teleportSkill(
+                        kubu, titik.first, titik.second
+                    )
+                }
             }
             // Latih INSTAN darurat bot (v4.6): kerajaan
             // diserang dan emas cukup → beli 10 rb

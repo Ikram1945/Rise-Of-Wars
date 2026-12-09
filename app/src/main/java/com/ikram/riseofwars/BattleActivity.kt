@@ -96,6 +96,11 @@ class BattleActivity : AndroidApplication() {
     private lateinit var wadahKlanAksi: LinearLayout
     private lateinit var barisUndangan: View
     private lateinit var tvUndangan: TextView
+    private lateinit var barisTeleport: View
+    private lateinit var tvTeleport: TextView
+    private lateinit var btnSkillPerisai: Button
+    private var teleportTargetX: Float = 0f
+    private var teleportTargetY: Float = 0f
     private lateinit var barisGabungRallyJalan: View
     private lateinit var tvGabungRallyJalan: TextView
     private var gabungRallyJalanId = 0
@@ -423,6 +428,44 @@ class BattleActivity : AndroidApplication() {
             barisGabungRallyJalan.visibility =
                 View.GONE
         }
+        // SKILL (v8.14): bar teleport &
+        // tombol perisai.
+        barisTeleport = findViewById(R.id.barisTeleport)
+        tvTeleport = findViewById(R.id.tvTeleport)
+        btnSkillPerisai =
+            findViewById(R.id.btnSkillPerisai)
+        btnSkillPerisai.setOnClickListener {
+            val gagal = game.sim.pemainAktifkanPerisai()
+            if (gagal != null) {
+                kabarToast(gagal)
+            } else {
+                kabarToast(
+                    "🛡️ PERISAI AKTIF — bentengmu " +
+                        "kebal 10 menit!"
+                )
+            }
+        }
+        findViewById<Button>(R.id.btnTeleport)
+            .setOnClickListener {
+                val gagal = game.sim.pemainTeleport(
+                    teleportTargetX, teleportTargetY
+                )
+                if (gagal != null) {
+                    kabarToast(gagal)
+                } else {
+                    kabarToast(
+                        "🌀 TELEPORT! Bentengmu " +
+                            "pindah ke titik itu"
+                    )
+                    barisTeleport.visibility =
+                        View.GONE
+                    game.mintaFokusPemain()
+                }
+            }
+        findViewById<Button>(R.id.btnTeleportTutup)
+            .setOnClickListener {
+                barisTeleport.visibility = View.GONE
+            }
         barisKabarRally = findViewById(R.id.barisKabarRally)
         tvKabarRally = findViewById(R.id.tvKabarRally)
         panelHoly = findViewById(R.id.panelHoly)
@@ -600,6 +643,26 @@ class BattleActivity : AndroidApplication() {
         buatLabel()
         game.sim.onSelesai = { menang, peringkat ->
             runOnUiThread { selesai(menang, peringkat) }
+        }
+        game.onTahanPeta = { x, y ->
+            runOnUiThread {
+                teleportTargetX = x
+                teleportTargetY = y
+                val pemain = game.sim.pemainKubu()
+                tvTeleport.text =
+                    if (game.sim.tick <
+                        pemain.tikTeleportSiap
+                    ) {
+                        "🌀 Teleport (cooldown " +
+                            fmtTik(
+                                pemain.tikTeleportSiap -
+                                    game.sim.tick
+                            ) + ")"
+                    } else {
+                        "🌀 Teleport ke titik ini?"
+                    }
+                barisTeleport.visibility = View.VISIBLE
+            }
         }
         game.onKetukKerajaan = { indeks ->
             runOnUiThread { bukaPanelKerajaan(indeks) }
@@ -1321,6 +1384,26 @@ class BattleActivity : AndroidApplication() {
             } else {
                 ""
             }) +
+            // (v8.14) Keadaan skill perisai
+            // pemain di teks tombolnya.
+            run {
+                val pemain = sim.pemainKubu()
+                btnSkillPerisai.text = when {
+                    sim.perisaiAktif(pemain) ->
+                        "🛡️ Aktif " + fmtTik(
+                            pemain.kerajaan
+                                .perisaiSampai - sim.tick
+                        )
+                    sim.tick <
+                        pemain.tikPerisaiSkillSiap ->
+                        "🛡️ ⏳ " + fmtTik(
+                            pemain.tikPerisaiSkillSiap -
+                                sim.tick
+                        )
+                    else -> "🛡️ Perisai"
+                }
+                ""
+            } +
             run {
                 val pemilikH = sim.holyPemilik()
                 when {
