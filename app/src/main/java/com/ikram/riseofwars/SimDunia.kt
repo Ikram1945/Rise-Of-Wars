@@ -151,6 +151,20 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.18 (RISE-WARS-V8.18, perintah
+ * pengguna): EVENT PENJARAHAN —
+ * lawan event damai, muncul acak
+ * (3%/menit sesudah jeda ±20 menit,
+ * tak bertabrakan dengan damai),
+ * 10 menit: setiap kemenangan
+ * diganjar emas — pasukan musuh
+ * musnah +10% kekuatan awalnya
+ * (maks 50 rb, ke penghancur yang
+ * menghadapinya), barbar hadiah
+ * x2, benteng runtuh +15 rb per
+ * penyerang hadir. HUD menampilkan
+ * hitung mundur 💰; keadaan event
+ * tersimpan (baris JARAH).
  * v8.17 (RISE-WARS-V8.17, perintah
  * pengguna): LEVEL KERAJAAN 1-10
  * untuk SEMUA kerajaan (bot &
@@ -845,6 +859,24 @@ class SimDunia {
         const val TIK_CD_SKILL = 109_080L
         const val TIK_DAMAI_JEDA = 36_360L
         const val PELUANG_DAMAI_PER_MENIT = 0.03f
+
+        /** Lama event PENJARAHAN (v8.18):
+         *  sama seperti damai, 10 menit. */
+        const val TIK_JARAH_LAMA = 18_180L
+
+        /** Jeda minimum antar event
+         *  penjarahan (±20 menit). */
+        const val TIK_JARAH_JEDA = 36_360L
+
+        /** Peluang event penjarahan
+         *  dimulai per menit permainan
+         *  sesudah jedanya lewat. */
+        const val PELUANG_JARAH_PER_MENIT = 0.03f
+
+        /** Bonus emas per perampas saat
+         *  benteng runtuh di event
+         *  penjarahan (v8.18). */
+        const val BONUS_JARAH_RUNTUH = 15_000L
 
         /** HP bangunan Holy. */
         const val HOLY_HP_MAKS = 1_000_000L
@@ -2113,6 +2145,7 @@ class SimDunia {
             periksaEraKlan()
             periksaHoly()
             periksaPerdamaian()
+            periksaPenjarahan()
             periksaMisi()
         }
         keputusanAI()
@@ -2535,6 +2568,11 @@ class SimDunia {
             .append('|')
             .append(tikPerdamaianTerakhir)
             .append('\n')
+        sb.append("JARAH|")
+            .append(tikPenjarahanSampai)
+            .append('|')
+            .append(tikPenjarahanTerakhir)
+            .append('\n')
         for (kubu in kubus) {
             if (kubu.tikPerisaiSkillSiap > 0L ||
                 kubu.tikTeleportSiap > 0L
@@ -2747,6 +2785,8 @@ class SimDunia {
         val skillTeleportBaru =
             mutableMapOf<Int, Long>()
         var damaiTerakhirBaru = -1_000_000L
+        var jarahSampaiBaru = 0L
+        var jarahTerakhirBaru = -1_000_000L
         var perangBaru = false
         var eraKlanBaru = false
         val namaKlanBaru = mutableMapOf<Int, String>()
@@ -2786,6 +2826,14 @@ class SimDunia {
                             f.getOrNull(1)?.toLong()
                                 ?: 0L
                         damaiTerakhirBaru =
+                            f.getOrNull(2)?.toLong()
+                                ?: -1_000_000L
+                    }
+                    "JARAH" -> {
+                        jarahSampaiBaru =
+                            f.getOrNull(1)?.toLong()
+                                ?: 0L
+                        jarahTerakhirBaru =
                             f.getOrNull(2)?.toLong()
                                 ?: -1_000_000L
                     }
@@ -2882,6 +2930,8 @@ class SimDunia {
         tick = tikBaru
         tikPerdamaianSampai = damaiSampaiBaru
         tikPerdamaianTerakhir = damaiTerakhirBaru
+        tikPenjarahanSampai = jarahSampaiBaru
+        tikPenjarahanTerakhir = jarahTerakhirBaru
         for ((idxSkill, siap) in skillPerisaiBaru) {
             kubus.getOrNull(idxSkill)
                 ?.tikPerisaiSkillSiap = siap
@@ -3601,6 +3651,18 @@ class SimDunia {
     /** Penanda peringatan ±1 menit sebelum
      *  damai berakhir (per event). */
     private var peringatanDamaiUntuk: Long = -1L
+
+    /** Event PENJARAHAN (v8.18) sedang
+     *  berlaku sampai tik ini; 0 = tidak. */
+    var tikPenjarahanSampai: Long = 0L
+
+    /** Tik berakhirnya event penjarahan
+     *  terakhir (patokan jeda). */
+    var tikPenjarahanTerakhir: Long = -1_000_000L
+
+    /** Penanda peringatan ±1 menit
+     *  sebelum penjarahan berakhir. */
+    private var peringatanJarahUntuk: Long = -1L
 
     /** HP Holy saat ini (v7.0). */
     var holyHp: Long = HOLY_HP_MAKS
@@ -4407,10 +4469,85 @@ class SimDunia {
         if (tick % 1_818L == 0L &&
             tick - tikPerdamaianTerakhir >
             TIK_DAMAI_JEDA &&
+            !penjarahanAktif() &&
             Random.nextFloat() <
             PELUANG_DAMAI_PER_MENIT
         ) {
             mulaiPerdamaian()
+        }
+    }
+
+    /** Event PENJARAHAN (v8.18, perintah
+     *  pengguna) sedang berlaku? Lawan
+     *  dari event damai: selama event
+     *  ini, MENANG melawan apa pun
+     *  diganjar emas — pasukan musuh
+     *  yang dimusnahkan, barbar yang
+     *  dikalahkan, benteng yang runtuh. */
+    fun penjarahanAktif(): Boolean =
+        tick < tikPenjarahanSampai
+
+    /** Sisa masa penjarahan dalam tik. */
+    fun tikSisaPenjarahan(): Long =
+        max(0L, tikPenjarahanSampai - tick)
+
+    /** Mulai event penjarahan sekarang
+     *  juga (internal agar bisa diuji). */
+    internal fun mulaiPenjarahan() {
+        tikPenjarahanSampai = tick + TIK_JARAH_LAMA
+        catatPeristiwa(
+            "💰 EVENT PENJARAHAN! Selama 10 " +
+                "menit, SETIAP kemenangan " +
+                "diganjar emas: musnahkan " +
+                "pasukan musuh (+10% kekuatan " +
+                "awalnya), kalahkan BARBAR " +
+                "(hadiah x2), runtuhkan " +
+                "benteng (+🪙 15 rb per " +
+                "penyerang)! SERBU!"
+        )
+    }
+
+    /** Pemicu & penjaga event penjarahan:
+     *  cermin periksaPerdamaian — acak
+     *  per menit sesudah jeda ±20 menit,
+     *  tak pernah bertabrakan dengan
+     *  event damai. */
+    private fun periksaPenjarahan() {
+        if (penjarahanAktif()) {
+            if (tikSisaPenjarahan() in 1L..1_818L &&
+                peringatanJarahUntuk !=
+                tikPenjarahanSampai
+            ) {
+                peringatanJarahUntuk =
+                    tikPenjarahanSampai
+                catatPeristiwa(
+                    "💰 Event penjarahan " +
+                        "berakhir ±1 menit " +
+                        "lagi — habiskan " +
+                        "serangan terakhirmu!"
+                )
+            }
+            return
+        }
+        if (tikPenjarahanSampai > 0L) {
+            tikPenjarahanTerakhir =
+                tikPenjarahanSampai
+            tikPenjarahanSampai = 0L
+            catatPeristiwa(
+                "💰 Event penjarahan BERAKHIR " +
+                    "— kemenangan kembali " +
+                    "tanpa bonus."
+            )
+            return
+        }
+        if (tick % 1_818L == 0L &&
+            tick - tikPenjarahanTerakhir >
+            TIK_JARAH_JEDA &&
+            !perdamaianAktif() &&
+            Random.nextFloat() <
+            PELUANG_JARAH_PER_MENIT
+        ) {
+            mulaiPenjarahan()
         }
     }
 
@@ -6643,8 +6780,13 @@ class SimDunia {
                         lemparan < 0.45f -> 2L
                         else -> 1L
                     }
-                    val hadiah =
+                    var hadiah =
                         b.kolamAwal / 2L * kali
+                    // (v8.18) EVENT PENJARAHAN:
+                    // hadiah barbar DOBEL.
+                    val jarahAktif =
+                        penjarahanAktif()
+                    if (jarahAktif) hadiah *= 2L
                     pemenang.emas += hadiah
                     pemenang.totalBarbarDikalahkan++
                     catatPeristiwa(
@@ -6660,6 +6802,11 @@ class SimDunia {
                                 4L -> " 🎰 JACKPOT x4!!"
                                 2L -> " ✨ Hadiah BESAR x2!"
                                 else -> ""
+                            } +
+                            if (jarahAktif) {
+                                " 💰 PENJARAHAN x2!"
+                            } else {
+                                ""
                             }
                     )
                     repeat(10) {
@@ -6934,6 +7081,52 @@ class SimDunia {
             }
             pasukanGugur.add(p)
             catatPeristiwa("☠️ Pasukan ${p.kubu.nama} MUSNAH!")
+            // (v8.18) EVENT PENJARAHAN:
+            // penghancur pasukan ini —
+            // pasukan musuh terkuat yang
+            // sedang menghadapinya —
+            // menerima 10% kekuatan awal
+            // pasukan yang musnah (maks
+            // 50 rb). Pembunuhan oleh api
+            // benteng tak dibayar.
+            if (penjarahanAktif()) {
+                val penghancur = kubus
+                    .filter {
+                        it !== p.kubu &&
+                            !beraliansi(it, p.kubu)
+                    }
+                    .flatMap { it.semuaPasukan() }
+                    .filter {
+                        !it.musnah &&
+                            it.sasaranPasukan === p
+                    }
+                    .maxByOrNull { it.kolam }
+                if (penghancur != null) {
+                    val bonus = min(
+                        50_000L,
+                        p.kolamDeploy / 10L
+                    )
+                    if (bonus > 0L) {
+                        penghancur.kubu.emas += bonus
+                        if (penghancur.kubu.pemain ||
+                            p.kubu.pemain
+                        ) {
+                            catatPeristiwa(
+                                "💰 PENJARAHAN: " +
+                                    penghancur.kubu.nama +
+                                    " menghancurkan " +
+                                    "pasukan " +
+                                    p.kubu.nama +
+                                    " — bonus 🪙 " +
+                                    MesinPerang
+                                        .formatAngka(
+                                            bonus
+                                        ) + "!"
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -6979,6 +7172,53 @@ class SimDunia {
                         bagiEmasRally(r, bagian)
                     }
                     k.kubu.emas -= bagian * jumlahPerampas
+                }
+            }
+        }
+        // (v8.18) EVENT PENJARAHAN: tiap
+        // penyerang yang hadir saat
+        // benteng runtuh menerima bonus
+        // tetap, di luar rampasan biasa.
+        if (penjarahanAktif()) {
+            val perampasJ = kubus
+                .filter { it !== k.kubu }
+                .flatMap { it.semuaPasukan() }
+                .filter {
+                    !it.musnah &&
+                        hypot(it.x - k.x, it.y - k.y) <
+                        JANGKAUAN_KERAJAAN
+                }
+            val rallyJ = rallies.filter {
+                it.meluncur && it.kolam > 0L &&
+                    it.targetKerajaan === k
+            }
+            if (perampasJ.isNotEmpty() ||
+                rallyJ.isNotEmpty()
+            ) {
+                for (p in perampasJ) {
+                    p.kubu.emas += BONUS_JARAH_RUNTUH
+                }
+                for (r in rallyJ) {
+                    bagiEmasRally(
+                        r, BONUS_JARAH_RUNTUH
+                    )
+                }
+                if (perampasJ.any { it.kubu.pemain } ||
+                    rallyJ.any {
+                        it.pembentuk.pemain
+                    } ||
+                    k.kubu.pemain
+                ) {
+                    catatPeristiwa(
+                        "💰 PENJARAHAN: benteng " +
+                            k.kubu.nama +
+                            " runtuh — tiap " +
+                            "penyerang kebagian " +
+                            "bonus 🪙 " +
+                            MesinPerang.formatAngka(
+                                BONUS_JARAH_RUNTUH
+                            ) + "!"
+                    )
                 }
             }
         }

@@ -1534,6 +1534,14 @@ class BattleActivity : AndroidApplication() {
             } else {
                 ""
             }) +
+            // (v8.18) Hitung mundur event
+            // penjarahan di HUD.
+            (if (sim.penjarahanAktif()) {
+                " • 💰 Jarah " +
+                    fmtTik(sim.tikSisaPenjarahan())
+            } else {
+                ""
+            }) +
             // (v8.14) Keadaan skill perisai
             // pemain di teks tombolnya.
             run {
