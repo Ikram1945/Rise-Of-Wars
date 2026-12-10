@@ -151,6 +151,17 @@ import kotlin.random.Random
  * terjangkau padam, dan panel tetap terbuka setelah
  * membeli supaya bisa beli beruntun.
  *
+ * v8.19 (RISE-WARS-V8.19, perintah
+ * pengguna): KOMPETISI KLAN — tiap
+ * 30 menit, 3 klan terkuat menurut
+ * power total menerima pot emas
+ * (150 rb / 90 rb / 45 rb) yang
+ * DIBAGI RATA ke seluruh anggota
+ * klan pemenang; diumumkan di log
+ * peristiwa; panel klan menampilkan
+ * peringkat klanmu & hitung mundur
+ * putaran berikut; jadwal tersimpan
+ * (baris KOMPETISI).
  * v8.18 (RISE-WARS-V8.18, perintah
  * pengguna): EVENT PENJARAHAN —
  * lawan event damai, muncul acak
@@ -877,6 +888,19 @@ class SimDunia {
          *  benteng runtuh di event
          *  penjarahan (v8.18). */
         const val BONUS_JARAH_RUNTUH = 15_000L
+
+        /** Jarak antar putaran KOMPETISI
+         *  KLAN (v8.19): 30 menit. */
+        const val TIK_KOMPETISI_INTERVAL =
+            54_540L
+
+        /** Pot hadiah KOMPETISI KLAN
+         *  (v8.19) untuk juara 1/2/3 —
+         *  dibagi RATA ke semua anggota
+         *  klan pemenang. */
+        const val HADIAH_KLAN_1 = 150_000L
+        const val HADIAH_KLAN_2 = 90_000L
+        const val HADIAH_KLAN_3 = 45_000L
 
         /** HP bangunan Holy. */
         const val HOLY_HP_MAKS = 1_000_000L
@@ -2146,6 +2170,7 @@ class SimDunia {
             periksaHoly()
             periksaPerdamaian()
             periksaPenjarahan()
+            periksaKompetisiKlan()
             periksaMisi()
         }
         keputusanAI()
@@ -2573,6 +2598,9 @@ class SimDunia {
             .append('|')
             .append(tikPenjarahanTerakhir)
             .append('\n')
+        sb.append("KOMPETISI|")
+            .append(tikKompetisiBerikut)
+            .append('\n')
         for (kubu in kubus) {
             if (kubu.tikPerisaiSkillSiap > 0L ||
                 kubu.tikTeleportSiap > 0L
@@ -2787,6 +2815,7 @@ class SimDunia {
         var damaiTerakhirBaru = -1_000_000L
         var jarahSampaiBaru = 0L
         var jarahTerakhirBaru = -1_000_000L
+        var kompetisiBaru = 0L
         var perangBaru = false
         var eraKlanBaru = false
         val namaKlanBaru = mutableMapOf<Int, String>()
@@ -2837,6 +2866,10 @@ class SimDunia {
                             f.getOrNull(2)?.toLong()
                                 ?: -1_000_000L
                     }
+                    "KOMPETISI" ->
+                        kompetisiBaru =
+                            f.getOrNull(1)?.toLong()
+                                ?: 0L
                     "PERANG" -> perangBaru = f[1] == "1"
                     "KLANERA" -> eraKlanBaru = f[1] == "1"
                     "MISI" -> dataMisi.add(f)
@@ -2932,6 +2965,7 @@ class SimDunia {
         tikPerdamaianTerakhir = damaiTerakhirBaru
         tikPenjarahanSampai = jarahSampaiBaru
         tikPenjarahanTerakhir = jarahTerakhirBaru
+        tikKompetisiBerikut = kompetisiBaru
         for ((idxSkill, siap) in skillPerisaiBaru) {
             kubus.getOrNull(idxSkill)
                 ?.tikPerisaiSkillSiap = siap
@@ -3663,6 +3697,11 @@ class SimDunia {
     /** Penanda peringatan ±1 menit
      *  sebelum penjarahan berakhir. */
     private var peringatanJarahUntuk: Long = -1L
+
+    /** Tik putaran KOMPETISI KLAN
+     *  berikutnya (v8.19); 0 = belum
+     *  dijadwalkan. */
+    var tikKompetisiBerikut: Long = 0L
 
     /** HP Holy saat ini (v7.0). */
     var holyHp: Long = HOLY_HP_MAKS
@@ -4548,6 +4587,95 @@ class SimDunia {
             PELUANG_JARAH_PER_MENIT
         ) {
             mulaiPenjarahan()
+        }
+    }
+
+    /** Peringkat klan (v8.19): pasangan
+     *  (id klan, power total) untuk klan
+     *  yang punya anggota, terkuat di
+     *  atas. Seri diputus id terkecil
+     *  agar deterministik. */
+    fun peringkatKlan(): List<Pair<Int, Long>> =
+        namaKlan.keys
+            .map { it to powerKlan(it) }
+            .filter { anggotaKlan(it.first).isNotEmpty() }
+            .sortedWith(
+                compareByDescending<Pair<Int, Long>> {
+                    it.second
+                }.thenBy { it.first }
+            )
+
+    /** Posisi 1-based klan di peringkat
+     *  kompetisi; 0 = tak berperingkat. */
+    fun posisiKlan(klanId: Int): Int {
+        val idx = peringkatKlan()
+            .indexOfFirst { it.first == klanId }
+        return if (idx < 0) 0 else idx + 1
+    }
+
+    /** Sisa tik ke putaran kompetisi
+     *  klan berikutnya. */
+    fun tikSisaKompetisi(): Long =
+        if (tikKompetisiBerikut == 0L) {
+            TIK_KOMPETISI_INTERVAL
+        } else {
+            max(0L, tikKompetisiBerikut - tick)
+        }
+
+    /** Bayar hadiah KOMPETISI KLAN
+     *  (v8.19, perintah pengguna): 3
+     *  klan TERKUAT menurut power total
+     *  menerima pot emas yang DIBAGI
+     *  RATA ke seluruh anggotanya.
+     *  Internal agar bisa diuji. */
+    internal fun bayarKompetisiKlan() {
+        val peringkat = peringkatKlan()
+        if (peringkat.isEmpty()) return
+        val pot = listOf(
+            HADIAH_KLAN_1, HADIAH_KLAN_2,
+            HADIAH_KLAN_3
+        )
+        val sb = StringBuilder(
+            "🏆 KOMPETISI KLAN — putaran " +
+                "selesai! Tiga klan terkuat " +
+                "berbagi hadiah:"
+        )
+        for ((i, pasangan) in peringkat
+            .take(3).withIndex()
+        ) {
+            val (id, power) = pasangan
+            val anggota = anggotaKlan(id)
+            if (anggota.isEmpty()) continue
+            val bagian = pot[i] / anggota.size
+            for (a in anggota) a.emas += bagian
+            sb.append(
+                "\n#" + (i + 1) + " " +
+                    namaKlanDari(id) +
+                    " (⚡ " +
+                    MesinPerang.formatAngka(power) +
+                    ") — " + anggota.size +
+                    " anggota masing-masing " +
+                    "+🪙 " +
+                    MesinPerang.formatAngka(bagian)
+            )
+        }
+        catatPeristiwa(sb.toString())
+    }
+
+    /** Penjaga putaran kompetisi klan:
+     *  mulai terjadwal sesudah era klan
+     *  mulai, lalu tiap 30 menit. */
+    private fun periksaKompetisiKlan() {
+        if (!eraKlanDimulai) return
+        if (tikKompetisiBerikut == 0L) {
+            tikKompetisiBerikut =
+                tick + TIK_KOMPETISI_INTERVAL
+            return
+        }
+        if (tick >= tikKompetisiBerikut) {
+            bayarKompetisiKlan()
+            tikKompetisiBerikut =
+                tick + TIK_KOMPETISI_INTERVAL
         }
     }
 

@@ -2948,6 +2948,13 @@ class BattleActivity : AndroidApplication() {
                         )
                 }
             }
+            info += "\n\n🏆 Kompetisi Klan: " +
+                "tiap ±30 menit, 3 klan " +
+                "terkuat berbagi 🪙 150 rb / " +
+                "90 rb / 45 rb ke semua " +
+                "anggotanya. Putaran berikut: " +
+                fmtTik(sim.tikSisaKompetisi()) +
+                " lagi."
             tvKlanInfo.text = info
             if (!bangunUlang) return
             for (id in sim.undanganPemain.toList()) {
@@ -3028,6 +3035,15 @@ class BattleActivity : AndroidApplication() {
                 "tombol ✉️ Surat di bawah untuk " +
                 "memutuskan."
         }
+        info += "\n\n🏆 Kompetisi Klan: " +
+            "klanmu peringkat #" +
+            sim.posisiKlan(klanKu) + " dari " +
+            sim.peringkatKlan().size +
+            " klan. Putaran berikut: " +
+            fmtTik(sim.tikSisaKompetisi()) +
+            " lagi — juara 1/2/3 berbagi " +
+            "🪙 150 rb / 90 rb / 45 rb ke " +
+            "semua anggota!"
         tvKlanInfo.text = info
         if (!bangunUlang) return
         if (akuPemimpin) {
